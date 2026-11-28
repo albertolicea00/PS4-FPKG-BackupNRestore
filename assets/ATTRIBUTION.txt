@@ -1,0 +1,8 @@
+Lato Regular font
+
+Copyright (c) 2010-2013 by tyPoland Lukasz Dziedzic with Reserved Font Name "Lato".
+Distributed under the SIL Open Font License, Version 1.1. See OFL.txt.
+
+The DualShock 4 input backend in src/pad.cpp and src/pad.h is adapted from
+DS4Health by albertolicea00 and is distributed under the MIT License. See
+docs/DS4Health-MIT.txt for the license text.
