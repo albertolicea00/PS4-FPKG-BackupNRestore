@@ -4,15 +4,15 @@
 
 - [x] Obtain and pin Itemzflow source at `4013e1ef188672db63346fef4221b1d8f4f13f02` in the local ignored `.workspace/upstream/Itemzflow-git` checkout.
 - [x] Trace Itemzflow game discovery, FPKG detection, metadata/icons, updates/DLC, USB access, backup, dump modes, and local installer to source functions; see the research report.
-- [ ] Audit OpenOrbis and the separate PS4 Remote Package Installer source, recording commits and licenses.
-- [ ] Trace local PKG installation, package metadata, queue/order, completion, progress, and cancellation behavior.
+- [x] Audit OpenOrbis and the separate PS4 Remote Package Installer source, recording suitability and licensing limitations.
+- [x] Trace Itemzflow local PKG installation, progress, service lifecycle, and implicit uninstall behavior; package metadata/order remains open.
 - [ ] Audit build scripts, dependencies, licenses, and firmware requirements.
 - [ ] Compare integration options and record an architecture decision.
-- [ ] Complete and review [the research report](research-report.md) before implementation.
+- [x] Complete the Itemzflow source report before starting the UI shell; remaining candidate/toolchain audits gate operation adapters.
 
 ## Phase 1 — UI shell
 
-After Phase 0 approval: implement launch, TV-safe layout, controller navigation, focus, and offline startup. No package operation is implied.
+The initial shell is implemented: launch, TV-safe layout, controller navigation, focus, keyboard preview, settings, and offline startup. `make desktop` compiles in Ubuntu WSL. The PS4 `.pkg` build remains blocked on configuring OpenOrbis and its SDL2_ttf/FreeType ports. No package operation is implied.
 
 ## Phase 2 — Read-only catalog and storage
 

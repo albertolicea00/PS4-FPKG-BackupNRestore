@@ -1,6 +1,6 @@
 # Upstream and third-party register
 
-The projects below are research candidates. The Itemzflow checkout is for source study only; no upstream code has been imported into the application.
+Itemzflow remains a source-study checkout; no Itemzflow code is imported into the application yet. The controller backend and font are attributed separately below.
 
 | Project | Intended research use | License/status |
 | --- | --- | --- |
@@ -8,5 +8,7 @@ The projects below are research candidates. The Itemzflow checkout is for source
 | [LightningMods/libdumper](https://github.com/LightningMods/Itemzflow/tree/main/external/libdumper) | Dump implementation invoked by Itemzflow's `Dump_w_opts` | Included in the same upstream revision; `external/libdumper/source/main.cpp` identifies GPLv3 |
 | [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) | PS4 build environment and platform interfaces | Version, exact license scope, and build requirements not yet audited |
 | [flatz/ps4_remote_pkg_installer](https://github.com/flatz/ps4_remote_pkg_installer) | Research package installation service use | Local USB/offline fit and license not yet audited |
+| [DS4Health](https://github.com/albertolicea00/DS4Health) | DualShock 4 input backend adapted into `src/pad.cpp` and `src/pad.h` | MIT; original license text retained at `docs/DS4Health-MIT.txt`; only logger naming was adapted |
+| Lato font | Bundled UI font in `assets/font.ttf` | SIL Open Font License 1.1; notice retained in `assets/OFL.txt` and `assets/ATTRIBUTION.txt` |
 
 For every imported component, record its URL, immutable commit SHA, retrieval date, source and destination paths, copyright holder, license, dependency licenses, local patch rationale, firmware constraints, and source-distribution method. Do not claim implementation support from a feature list alone.

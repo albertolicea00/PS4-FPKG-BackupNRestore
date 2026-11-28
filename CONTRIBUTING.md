@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping with PS4 FPKG Backup & Restore. The project is in the research phase. Do not implement PS4 backup, dumping, storage, or installation functionality until the upstream audit is complete and the proposed architecture has been reviewed.
+Thanks for helping with PS4 FPKG Backup & Restore. The initial UI shell is in place. Operation integrations must follow the source audit and preserve the safety invariants in [the architecture](docs/ARCHITECTURE.md).
 
 ## Principles
 
@@ -14,36 +14,36 @@ Thanks for helping with PS4 FPKG Backup & Restore. The project is in the researc
 
 ## Before proposing an implementation
 
-1. Read [the research report](docs/research-report.md), [architecture](ARCHITECTURE.md), and [the upstream register](docs/UPSTREAMS.md).
+1. Read [the research report](docs/research-report.md), [architecture](docs/ARCHITECTURE.md), and [the upstream register](docs/UPSTREAMS.md).
 2. Identify the exact upstream repository, immutable commit SHA, source paths, functions, call chain, license, dependencies, and firmware requirements.
 3. Establish whether the existing implementation supports the needed local operation and whether it can report status or be cancelled safely.
 4. Explain the smallest integration change and its data-integrity behavior.
 
 ## Build environment — Windows with WSL 2
 
-The intended development setup follows the DS4Health workflow: build in Ubuntu under WSL 2, then copy the resulting installable `.pkg` from the WSL project directory to a Windows folder for transfer to the console. **This project has no implemented Makefile targets yet**, so the commands below describe the planned environment and export pattern, not a currently working build.
+Build in Ubuntu under WSL 2, following the DS4Health workflow, then copy the resulting installable `.pkg` from the WSL project directory to a Windows folder for transfer to the console. This project uses the SDL2/OpenOrbis path from DS4Health for the UI and DualShock 4 backend. Itemzflow's operation sources use a separate `ORBISDEV` build setup; evaluate ABI/toolchain compatibility before integrating them.
 
-Install WSL 2 and an Ubuntu distribution from Windows, then run the host-tool setup inside Ubuntu:
+Install WSL 2 and Ubuntu from Windows. In Ubuntu, install the host tools:
 
 ```sh
 sudo apt update
 sudo apt install build-essential clang lld llvm cmake pkg-config curl git
 ```
 
-The pinned Itemzflow source requires `ORBISDEV` and includes `$(ORBISDEV)/make/ps4sdk.mk`. Its `build.sh` builds sibling `libyaml-cpp`, `libdumper`, and `itemz-daemon` before building the app and package. First evaluate the matching OrbisDev environment from the audited source. OpenOrbis remains a candidate from the project specification, but compatibility with these Makefiles must be established before switching toolchains. Set the actual path in Ubuntu:
+Install OpenOrbis v0.5.4 and set its SDK root in the Ubuntu shell:
 
 ```sh
-export ORBISDEV="$HOME/OrbisDev"
+export OO_PS4_TOOLCHAIN="$HOME/OpenOrbis/PS4Toolchain"
 ```
 
-Once a build system and package target are implemented, the intended flow will be:
+Build the PS4 executable and package:
 
 ```sh
 cd /path/to/PS4-FPKG-Backup-n-Restore
 make -j4
 ```
 
-The release workflow should place the installable package under `dist/`. To export it to Windows, use the mounted Windows filesystem from WSL. Replace the destination with a real Windows folder:
+`make` creates `dist/eboot.bin` and the installable package under `dist/`. To export it to Windows, use the mounted Windows filesystem from WSL. Set `WIN_USER` to the Windows account name:
 
 ```sh
 WIN_USER=your_windows_username
@@ -54,7 +54,9 @@ cp dist/*.pkg "$WIN_EXPORT/"
 
 Alternatively, from PowerShell on Windows, copy from the WSL distribution using `\\wsl.localhost\Ubuntu\home\<LinuxUser>\...`. Confirm the actual distribution and Linux username first. The `.pkg` is the installable artifact; an executable such as `eboot.bin` alone is not an installable package.
 
-The audited Itemzflow target also uses `make oelf`, `make eboot` (which invokes Python 2 and `make_fself.py`), and `make pkg_build` (`pkgTool` plus a GP4 manifest). Those are upstream commands, not targets of this project. Before release instructions are complete, document this project's exact toolchain version, libraries, build targets, package naming, and clean build. Do not claim compatibility until tested on stated PS4 firmware and GoldHEN versions.
+The OpenOrbis SDK provides SDL2 and package tools. This app also needs the PS4 SDL2_ttf port and its FreeType libraries; set `PS4_PORTLIBS` if they are installed outside the SDK. The Makefile checks for these headers and package tools. `make desktop` requires desktop SDL2 2.0.18 or newer, SDL2_ttf, and `pkg-config`. Do not claim firmware compatibility until tested on stated PS4 firmware and GoldHEN versions.
+
+`make export` builds the installable package and copies it to `C:\Users\albertolicea00\Downloads\PS4-FPKG-Backup-n-Restore` through WSL's `/mnt/c` mount. Override the destination when needed, for example `make export WINDOWS_EXPORT_DIR=/mnt/c/Users/albertolicea00/Desktop/PS4-builds`.
 
 ## Change descriptions and verification
 

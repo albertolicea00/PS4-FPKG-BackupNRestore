@@ -2,9 +2,9 @@
 
 **Backup. Restore. Install.**
 
-PS4 FPKG Backup & Restore is a planned, offline-first PlayStation 4 homebrew utility for backing up, restoring, and installing FPKG packages on GoldHEN-enabled consoles. The project focuses its original work on a clear television interface, controller navigation, application flow, and integration of proven open-source implementations.
+PS4 FPKG Backup & Restore is an offline-first PlayStation 4 homebrew utility for backing up, restoring, and installing FPKG packages on GoldHEN-enabled consoles. The original application work is a clear television interface, controller navigation, application flow, and integration of proven open-source implementations.
 
-> **Status: research and planning.** No application implementation or build workflow is in place yet. The empty `Makefile` is a placeholder. Review the research report and approve the architecture before implementation starts.
+> **Status: first implementation slice.** The SDL2 interface shell, DualShock 4 navigation, keyboard preview, settings screen, and package build flow are implemented. Backup, dumping, restore, PKG metadata, USB browsing, and installation adapters are not connected yet; their screens report that state instead of pretending an operation ran.
 
 ## Scope
 
@@ -20,7 +20,7 @@ Dashboard replacement, FTP/NFS, remote launching, music, themes, trainers, cheat
 ## Project documentation
 
 - [Research report and architecture proposal](docs/research-report.md)
-- [Application architecture](ARCHITECTURE.md)
+- [Application architecture](docs/ARCHITECTURE.md)
 - [Contributing, build environment, and WSL export workflow](CONTRIBUTING.md)
 - [Upstream and third-party license register](docs/UPSTREAMS.md)
 - [Research and implementation roadmap](docs/ROADMAP.md)
@@ -28,6 +28,10 @@ Dashboard replacement, FTP/NFS, remote launching, music, themes, trainers, cheat
 - [GNU GPL v3 license](LICENSE)
 
 The Itemzflow source checkout used for this audit is a shallow clone under `.workspace/upstream/Itemzflow-git` at commit `4013e1ef188672db63346fef4221b1d8f4f13f02`. `.workspace/` is intentionally local and ignored by Git; see the upstream register for reuse records.
+
+## Build and preview
+
+From WSL 2 / Ubuntu, configure `OO_PS4_TOOLCHAIN` as described in [Contributing](CONTRIBUTING.md), then run `make -j4`. The installable package is written to `dist/`. Run `make export` to copy it to the Windows Downloads folder; override `WINDOWS_EXPORT_DIR` to choose another Windows-mounted destination. Run `make desktop` for the SDL preview; use D-pad or WASD/arrows, Enter to select, Escape to go back, X to toggle, T/F1 for help, and Tab to switch sections.
 
 ## Upstream references
 

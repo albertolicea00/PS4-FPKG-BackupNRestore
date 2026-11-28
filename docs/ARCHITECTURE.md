@@ -1,22 +1,22 @@
 # Architecture
 
-**Status: proposed design.** This is a research-stage plan, not an implemented or approved system design.
+**Status: incremental design.** The initial UI shell uses this separation. The operation adapters and their APIs remain proposals pending integration review.
 
 ## Application boundaries
 
 | Component | Responsibility | Current state |
 | --- | --- | --- |
-| UI and controller navigation | TV-safe screens, focus, controller prompts, selection, and status | Original project work; not implemented |
-| Application coordinator | Routes actions and prevents conflicting operations | Proposed; API depends on source audit |
-| Game catalog | Installed titles, icons, Title IDs, versions, FPKG identification | Must map to verified existing code |
-| Backup/dump adapters | Invoke existing backup and dump implementations | Must reuse upstream behavior |
-| Package metadata | Read identity, type, and relationships from package metadata | Must map to verified implementation |
-| Restore planner | Group packages and determine compatible install order | Proposed orchestration using metadata |
-| Installer adapter | Submit local packages to native PS4 installation services | Candidate implementation not yet verified |
-| Storage adapter | USB discovery, capacity, destination, write access, disconnect handling | Must map to existing platform code |
-| Operation state | Queue/running/completed/failed status, progress and diagnostics | Proposed only where real signals exist |
+| UI and controller navigation | TV-safe screens, focus, controller prompts, selection, and status | Implemented in `src/ui.cpp`; SDL2 and the adapted DualShock 4 input backend drive it |
+| Application coordinator | Routes actions and prevents conflicting operations | Initial navigation state/reducer in `src/app.cpp`; operation coordination is not implemented |
+| Game catalog | Installed titles, icons, Title IDs, versions, FPKG identification | Not connected; reuse path identified in research report |
+| Backup/dump adapters | Invoke existing backup and dump implementations | Not connected; use Itemzflow and libdumper after minimal safety integration |
+| Package metadata | Read identity, type, and relationships from package metadata | Not connected; source audit identified candidates |
+| Restore planner | Group packages and determine compatible install order | Not implemented; must use parsed metadata |
+| Installer adapter | Submit local packages to native PS4 installation services | Not connected; Itemzflow BGFT path identified, firmware/toolchain validation pending |
+| Storage adapter | USB discovery, capacity, destination, write access, disconnect handling | Not connected; Itemzflow mount helper is only a first-mounted-USB hint |
+| Operation state | Queue/running/completed/failed status, progress and diagnostics | UI currently shows honest idle/pending states; operation events are not wired |
 
-Do not choose language, UI framework, API shapes, or integration strategy until the upstream dependency graph and build system are inspected.
+The UI uses C++17, SDL2, and SDL2_ttf, matching the adjacent DS4Health build workflow. Do not choose operation adapter APIs or a vendoring strategy until the upstream dependency graph and ABI/toolchain compatibility are inspected.
 
 ## Proposed data flow
 
@@ -56,4 +56,4 @@ No choice between vendored source, a Git submodule, or another approach has been
 
 ## Build and package flow
 
-The intended developer host is Ubuntu on WSL 2, following the workflow documented in the adjacent DS4Health project. The audited Itemzflow Makefile currently requires `ORBISDEV`; OpenOrbis is a project-specified candidate whose compatibility still needs review. The intended output is an installable `.pkg` in `dist/`, with an optional copy to a Windows directory through `/mnt/c/...`. No targets or packaging steps exist yet because this repo's `Makefile` is empty. See [Contributing](CONTRIBUTING.md) for the planned export steps.
+The developer host is Ubuntu on WSL 2 with OpenOrbis, following DS4Health. The Makefile builds a PS4 executable/package and an optional desktop preview; the installable `.pkg` is written under `dist/` and can be copied to Windows through `/mnt/c/...`. Itemzflow's operation sources require `ORBISDEV`, so binary/source compatibility between that integration and this UI build remains an explicit risk. See [Contributing](../CONTRIBUTING.md) for the WSL export steps.
