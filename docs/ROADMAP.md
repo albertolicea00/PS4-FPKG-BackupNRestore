@@ -16,7 +16,7 @@ The initial shell is implemented: launch, TV-safe layout, controller navigation,
 
 ## Phase 2 — Read-only catalog and storage
 
-Show installed games and USB state through verified implementations. Validate metadata and disconnect handling on target firmware.
+The PS4 catalog scan and title selection are implemented against Itemzflow's verified paths and SFO reader. Still needed: target validation, icon rendering, USB inventory/capacity, writable-destination checks, and disconnect handling.
 
 ## Phase 3 — Backup and dump
 
