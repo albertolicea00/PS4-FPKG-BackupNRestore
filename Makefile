@@ -7,7 +7,7 @@ BUILD := build
 STAGE := $(BUILD)/package
 DIST := dist
 EBOOT := $(DIST)/eboot.bin
-SOURCES := src/main.cpp src/app.cpp src/ui.cpp src/pad.cpp
+SOURCES := src/main.cpp src/app.cpp src/ui.cpp src/pad.cpp src/catalog.cpp
 OBJECTS := $(patsubst src/%.cpp,$(BUILD)/ps4/%.o,$(SOURCES))
 PACKAGE := $(DIST)/$(CONTENT_ID)-v$(VERSION).pkg
 FONT := assets/font.ttf
@@ -86,7 +86,7 @@ check-pkg: check-ps4
 	@test -f "$(RIGHT_SPRX)" && test -f "$(MODULE_DIR)/libc.prx" && test -f "$(MODULE_DIR)/libSceFios2.prx" || { \
 		printf '%s\n' 'Missing OpenOrbis sample right.sprx or sce_module files; set RIGHT_SPRX and MODULE_DIR.' >&2; exit 1; }
 
-$(BUILD)/ps4/%.o: src/%.cpp src/app.h src/pad.h src/ui.h src/log.h Makefile | check-ps4
+$(BUILD)/ps4/%.o: src/%.cpp src/app.h src/catalog.h src/pad.h src/ui.h src/log.h src/upstream/itemzflow_sfo.hpp Makefile | check-ps4
 	@mkdir -p "$(@D)"
 	"$(PS4_CXX)" $(PS4_CXXFLAGS) -MMD -MP -c "$<" -o "$@"
 
@@ -133,7 +133,7 @@ check-desktop:
 		printf '%s\n' 'Install desktop SDL2 (2.0.18 or newer), SDL2_ttf, and pkg-config.' >&2; exit 1; }
 
 desktop: $(BUILD)/fpkg-manager
-$(BUILD)/fpkg-manager: $(SOURCES) src/app.h src/pad.h src/ui.h src/log.h Makefile | check-desktop
+$(BUILD)/fpkg-manager: $(SOURCES) src/app.h src/catalog.h src/pad.h src/ui.h src/log.h src/upstream/itemzflow_sfo.hpp Makefile | check-desktop
 	@mkdir -p "$(@D)"
 	$(CXX) $(COMMON_CXXFLAGS) $$(pkg-config --cflags sdl2 SDL2_ttf) $(SOURCES) \
 		-o "$@" $$(pkg-config --libs sdl2 SDL2_ttf)

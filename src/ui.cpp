@@ -221,16 +221,17 @@ void Ui::section(const AppState& state) {
 
     text(x + 52, y + 42, pageName(state.page), FontSize::Small, Mint);
     text(x + 52, y + 95, pageTitle(state.page), FontSize::Title, White);
-    roundedTag(x + 1290, y + 52, 330, "PLATFORM ADAPTER PENDING", Amber, Background);
+    const char* badge = state.page == Page::Backup ? "BACKUP ADAPTER PENDING" : "PLATFORM ADAPTER PENDING";
+    roundedTag(x + 1290, y + 52, 330, badge, Amber, Background);
 
     line(x + 52, y + 197, x + 1644, y + 197, Border);
     const char* first = "This screen is part of the native interface shell.";
     const char* second = "The existing Itemzflow operation is not wired into this build yet.";
     const char* detail = "No scan, copy, dump, or installation has been started.";
     if (state.page == Page::Backup) {
-        first = "Installed games and FPKG metadata will appear here.";
-        second = "The Itemzflow backup adapter and safe destination checks are next.";
-        detail = "This screen will never modify the installed source game.";
+        first = state.catalog.games.empty() ? "No installed titles were found." : "Installed titles from local metadata.";
+        second = state.catalog.status.c_str();
+        detail = "Square marks titles. Backup copying is not connected yet.";
     } else if (state.page == Page::Restore) {
         first = "Connected USB backups and package metadata will appear here.";
         second = "The restore planner will order base game, update, and add-on packages.";
@@ -241,14 +242,39 @@ void Ui::section(const AppState& state) {
         detail = "No network access is required or used by this application shell.";
     }
 
-    text(x + 52, y + 245, first, FontSize::Heading, White);
-    text(x + 52, y + 316, second, FontSize::Body, Muted);
-    text(x + 52, y + 369, detail, FontSize::Body, Muted);
+    if (state.page == Page::Backup && !state.catalog.games.empty()) {
+        text(x + 52, y + 220, "Installed titles", FontSize::Heading, White);
+        const std::size_t firstIndex = state.focus >= 5 ? static_cast<std::size_t>(state.focus - 4) : 0;
+        const std::size_t lastIndex = std::min(state.catalog.games.size(), firstIndex + 6);
+        for (std::size_t i = firstIndex; i < lastIndex; ++i) {
+            const int rowY = y + 286 + static_cast<int>(i - firstIndex) * 54;
+            const bool focused = static_cast<int>(i) == state.focus;
+            const auto& game = state.catalog.games[i];
+            fill(x + 52, rowY, 1592, 46, focused ? PanelRaised : Background);
+            outline(x + 52, rowY, 1592, 46, focused ? Mint : Border);
+            text(x + 72, rowY + 9, game.selected ? "[X]" : "[ ]", FontSize::Small,
+                 game.selected ? Mint : Muted);
+            text(x + 145, rowY + 8, game.name, FontSize::Small, White, 660);
+            text(x + 810, rowY + 9, game.titleId, FontSize::Small, Muted);
+            text(x + 1010, rowY + 9, game.version.empty() ? "Version unavailable" : game.version,
+                 FontSize::Small, Muted);
+            const char* packageType = !game.fpkgKnown ? "TYPE UNKNOWN" : (game.fpkg ? "FPKG" : "RETAIL PKG");
+            roundedTag(x + 1390, rowY + 2, 184, packageType,
+                       game.fpkgKnown && game.fpkg ? Mint : Amber, Panel);
+            if (!game.patchPath.empty())
+                text(x + 1230, rowY + 9, "PATCH", FontSize::Small, Blue);
+        }
+        text(x + 52, y + 626, detail, FontSize::Small, Muted);
+    } else {
+        text(x + 52, y + 245, first, FontSize::Heading, White);
+        text(x + 52, y + 316, second, FontSize::Body, Muted);
+        text(x + 52, y + 369, detail, FontSize::Body, Muted);
 
-    fill(x + 52, y + 471, 1592, 128, Background);
-    outline(x + 52, y + 471, 1592, 128, Border);
-    text(x + 80, y + 495, "CURRENT STATE", FontSize::Small, Blue);
-    text(x + 80, y + 538, "Idle - no operation has been queued", FontSize::Body, White);
+        fill(x + 52, y + 471, 1592, 128, Background);
+        outline(x + 52, y + 471, 1592, 128, Border);
+        text(x + 80, y + 495, "CURRENT STATE", FontSize::Small, Blue);
+        text(x + 80, y + 538, "Idle - no operation has been queued", FontSize::Body, White);
+    }
 }
 
 void Ui::settings(const AppState& state) {

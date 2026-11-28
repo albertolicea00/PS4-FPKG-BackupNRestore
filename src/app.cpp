@@ -103,5 +103,16 @@ void dispatch(AppState& state, Action action) {
         else if (action == Action::Confirm || action == Action::Toggle ||
                  action == Action::Left || action == Action::Right)
             toggleFocusedSetting(state);
+        return;
+    }
+
+    if (state.page == Page::Backup && !state.catalog.games.empty()) {
+        if (action == Action::Up && state.focus > 0)
+            --state.focus;
+        else if (action == Action::Down && state.focus + 1 < static_cast<int>(state.catalog.games.size()))
+            ++state.focus;
+        else if (action == Action::Toggle && state.focus < static_cast<int>(state.catalog.games.size()))
+            state.catalog.games[static_cast<std::size_t>(state.focus)].selected =
+                !state.catalog.games[static_cast<std::size_t>(state.focus)].selected;
     }
 }

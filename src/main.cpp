@@ -1,6 +1,7 @@
 #define SDL_MAIN_HANDLED
 
 #include "app.h"
+#include "catalog.h"
 #include "log.h"
 #include "pad.h"
 #include "ui.h"
@@ -147,6 +148,8 @@ int run() {
         } else {
             Pad pad;
             AppState app;
+            app.catalog = scanInstalledGames();
+            appLog("catalog scan: %s; titles=%zu", app.catalog.status.c_str(), app.catalog.games.size());
             std::uint32_t previousButtons = 0;
             Uint32 nextStickRepeat = 0;
             while (app.running) {

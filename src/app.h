@@ -1,5 +1,7 @@
 #pragma once
 
+#include "catalog.h"
+
 enum class Page {
     Home,
     Backup,
@@ -31,6 +33,7 @@ struct AppState {
     bool crossConfirms = true;
     bool showHelp = false;
     bool controllerConnected = false;
+    CatalogSnapshot catalog;
 };
 
 void dispatch(AppState& state, Action action);
