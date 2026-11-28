@@ -1,0 +1,24 @@
+# Build and packaging outputs
+/build/
+/dist/
+*.o
+*.d
+*.elf
+*.oelf
+*.dSYM/
+/*.log
+
+# Operating system files
+.DS_Store
+.AppleDouble
+._*
+Thumbs.db
+Desktop.ini
+
+# Local workspace and editor files
+/.workspace/
+/.idea/
+/.vscode/
+*.swp
+*.swo
+*~
