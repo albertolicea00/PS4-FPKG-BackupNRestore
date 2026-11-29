@@ -6,7 +6,7 @@
 
 | Component | Responsibility | Current state |
 | --- | --- | --- |
-| UI and controller navigation | TV-safe screens, focus, controller prompts, selection, and status | Implemented in `src/ui.cpp`; SDL2 and the adapted DualShock 4 input backend drive it |
+| UI and controller navigation | TV-safe screens, focus, controller prompts, selection, and status | Implemented in `src/ui.cpp`; SDL2 and the adapted DualShock 4 backend drive it. `src/i18n.cpp` provides English-default UI strings and five selectable Latin-script locales. |
 | Application coordinator | Routes actions and prevents conflicting operations | Initial navigation state/reducer in `src/app.cpp`; operation coordination is not implemented |
 | Game catalog | Installed titles, icons, Title IDs, versions, FPKG identification | Partial PS4-only scan in `src/catalog.cpp`; title selection and PKG type appear on Backup. Icons are located but not rendered yet; no console validation. |
 | Backup/dump adapters | Invoke existing backup and dump implementations | Not connected; use Itemzflow and libdumper after minimal safety integration |

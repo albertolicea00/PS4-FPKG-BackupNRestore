@@ -12,7 +12,7 @@
 
 ## Phase 1 — UI shell
 
-The initial shell is implemented: launch, TV-safe layout, controller navigation, focus, keyboard preview, settings, and offline startup. `make desktop` compiles in Ubuntu WSL. The PS4 `.pkg` build remains blocked on configuring OpenOrbis and its SDL2_ttf/FreeType ports. No package operation is implied.
+The interface follows the supplied blue-gradient home/list mockup. English is default, with Spanish, Portuguese, French, German, and Italian selectable for the current session. `make desktop` compiles in Ubuntu WSL. The PS4 `.pkg` build remains blocked on configuring OpenOrbis and its SDL2_ttf/FreeType ports. No package operation is implied.
 
 ## Phase 2 — Read-only catalog and storage
 

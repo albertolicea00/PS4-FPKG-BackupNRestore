@@ -4,7 +4,7 @@
 
 PS4 FPKG Backup & Restore is an offline-first PlayStation 4 homebrew utility for backing up, restoring, and installing FPKG packages on GoldHEN-enabled consoles. The original application work is a clear television interface, controller navigation, application flow, and integration of proven open-source implementations.
 
-> **Status: early implementation.** The SDL2 interface, DualShock 4 navigation, keyboard preview, settings, and a PS4-only installed-title scan are in place. The Backup screen can show title ID, version, and detected package type, and lets you select titles. Actual copying, dumping, restore, USB browsing, package installation, and icon rendering are still pending. The PS4 build and scan have not been validated on a console.
+> **Status: early implementation.** The SDL2 interface follows the supplied blue-gradient mockup, with DualShock 4 navigation, keyboard preview, and a PS4-only installed-title scan. English is the default interface language; Settings can switch to Spanish, Portuguese, French, German, or Italian for the current session. The Backup screen shows title ID, version, patch availability, and detected package type, and lets you select titles. Actual copying, dumping, restore, USB browsing, package installation, and icon rendering are still pending. The PS4 build and scan have not been validated on a console.
 
 ## Scope
 
