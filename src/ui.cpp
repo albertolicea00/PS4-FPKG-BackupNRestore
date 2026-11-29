@@ -9,9 +9,9 @@ namespace {
 constexpr int Width = 1920;
 constexpr int Height = 1080;
 constexpr SDL_Color Background{6, 26, 61, 255};
-constexpr SDL_Color Panel{15, 25, 39, 255};
-constexpr SDL_Color PanelRaised{22, 35, 51, 255};
-constexpr SDL_Color Border{39, 58, 77, 255};
+constexpr SDL_Color Panel{8, 33, 72, 255};
+constexpr SDL_Color PanelRaised{17, 64, 119, 255};
+constexpr SDL_Color Border{48, 92, 145, 255};
 constexpr SDL_Color White{240, 246, 250, 255};
 constexpr SDL_Color Muted{151, 171, 189, 255};
 constexpr SDL_Color Mint{83, 232, 186, 255};
@@ -22,17 +22,6 @@ constexpr SDL_Color DarkMint{16, 56, 51, 255};
 SDL_Color withAlpha(SDL_Color color, Uint8 alpha) {
     color.a = alpha;
     return color;
-}
-
-const char* pageName(Page page, Language language) {
-    switch (page) {
-        case Page::Home: return tr(language, TextId::PageHome);
-        case Page::Backup: return tr(language, TextId::BackupLabel);
-        case Page::Restore: return tr(language, TextId::RestoreLabel);
-        case Page::Installer: return tr(language, TextId::InstallerLabel);
-        case Page::Settings: return tr(language, TextId::SettingsLabel);
-    }
-    return tr(language, TextId::PageHome);
 }
 
 const char* pageTitle(Page page, Language language) {
@@ -46,15 +35,47 @@ const char* pageTitle(Page page, Language language) {
     return tr(language, TextId::PageHomeTitle);
 }
 
-const char* backupSectionLabel(Language language) {
-    switch (language) {
-        case Language::Spanish: return "COPIA";
-        case Language::Portuguese: return "CÓPIA";
-        case Language::French: return "SAUVEGARDE";
-        case Language::German: return "SICHERUNG";
-        case Language::Italian: return "BACKUP";
-        default: return "BACKUP";
+const char* sectionLabel(Page page, Language language) {
+    switch (page) {
+        case Page::Backup:
+            switch (language) {
+                case Language::Spanish: return "COPIA";
+                case Language::Portuguese: return "CÓPIA";
+                case Language::French: return "SAUVEGARDE";
+                case Language::German: return "SICHERUNG";
+                case Language::Italian: return "BACKUP";
+                default: return "BACKUP";
+            }
+        case Page::Restore:
+            switch (language) {
+                case Language::Spanish: return "RESTAURAR";
+                case Language::Portuguese: return "RESTAURAR";
+                case Language::French: return "RESTAURATION";
+                case Language::German: return "WIEDERHERSTELLEN";
+                case Language::Italian: return "RIPRISTINO";
+                default: return "RESTORE";
+            }
+        case Page::Installer:
+            switch (language) {
+                case Language::Spanish: return "INSTALAR PKG";
+                case Language::Portuguese: return "INSTALAR PKG";
+                case Language::French: return "INSTALLER PKG";
+                case Language::German: return "PKG-INSTALLER";
+                case Language::Italian: return "INSTALLA PKG";
+                default: return "PACKAGE INSTALLER";
+            }
+        case Page::Settings:
+            switch (language) {
+                case Language::Spanish: return "AJUSTES";
+                case Language::Portuguese: return "CONFIGURAÇÕES";
+                case Language::French: return "PARAMÈTRES";
+                case Language::German: return "EINSTELLUNGEN";
+                case Language::Italian: return "IMPOSTAZIONI";
+                default: return "SETTINGS";
+            }
+        case Page::Home: return "HOME";
     }
+    return "HOME";
 }
 
 Page menuPage(int index) {
@@ -425,7 +446,7 @@ void Ui::home(const AppState& state) {
 
 void Ui::section(const AppState& state) {
     if (state.page == Page::Backup) {
-        text(120, 150, backupSectionLabel(state.language), FontSize::Body, Mint);
+        text(120, 150, sectionLabel(state.page, state.language), FontSize::Body, Mint);
         text(120, 190, tr(state.language, TextId::BackupInstalledTitles), FontSize::Title, White);
         const auto selected = std::count_if(state.catalog.games.begin(), state.catalog.games.end(),
             [](const GameEntry& game) { return game.selected; });
@@ -477,19 +498,19 @@ void Ui::section(const AppState& state) {
 
     const int x = 120;
     const int y = 150;
-    text(x, y, pageName(state.page, state.language), FontSize::Small, Mint);
+    text(x, y, sectionLabel(state.page, state.language), FontSize::Body, Mint);
     text(x, y + 40, pageTitle(state.page, state.language), FontSize::Title, White);
     const char* badge = tr(state.language, TextId::AdapterPending);
     roundedTag(1440, y + 25, 330, badge, Amber, withAlpha(Background, 120));
-    fill(x, 300, 1680, 580, withAlpha(Background, 105));
+    fill(x, 300, 1680, 580, withAlpha(White, 14));
     line(x + 32, 485, 1780, 485, withAlpha(White, 45));
 
     if (state.page == Page::Restore) {
-        text(x + 48, 360, tr(state.language, TextId::RestoreLine1), FontSize::Heading, White);
+        text(x + 48, 360, tr(state.language, TextId::RestoreLine1), FontSize::InfoTitle, White);
         text(x + 48, 424, tr(state.language, TextId::RestoreLine2), FontSize::Body, Muted);
         text(x + 48, 530, tr(state.language, TextId::RestoreLine3), FontSize::Body, Muted);
     } else if (state.page == Page::Installer) {
-        text(x + 48, 360, tr(state.language, TextId::InstallerLine1), FontSize::Heading, White);
+        text(x + 48, 360, tr(state.language, TextId::InstallerLine1), FontSize::InfoTitle, White);
         text(x + 48, 424, tr(state.language, TextId::InstallerLine2), FontSize::Body, Muted);
         text(x + 48, 530, tr(state.language, TextId::InstallerLine3), FontSize::Body, Muted);
     }
@@ -500,9 +521,9 @@ void Ui::section(const AppState& state) {
 void Ui::settings(const AppState& state) {
     const int x = 112;
     const int y = 176;
-    fill(x, y, 1696, 680, Panel);
-    outline(x, y, 1696, 680, Border);
-    text(x + 52, y + 42, tr(state.language, TextId::SettingsLabel), FontSize::Small, Mint);
+    fill(x, y, 1696, 680, withAlpha(Panel, 175));
+    outline(x, y, 1696, 680, withAlpha(Border, 180));
+    text(x + 52, y + 42, sectionLabel(Page::Settings, state.language), FontSize::Body, Mint);
     text(x + 52, y + 95, pageTitle(Page::Settings, state.language), FontSize::Title, White);
     text(x + 52, y + 182, tr(state.language, TextId::SettingsDescription), FontSize::Body, Muted);
 
@@ -516,7 +537,7 @@ void Ui::settings(const AppState& state) {
     for (int i = 0; i < 4; ++i) {
         const int rowY = y + 238 + i * 94;
         const bool selected = state.focus == i;
-        fill(x + 52, rowY, 1592, 78, selected ? PanelRaised : Background);
+        fill(x + 52, rowY, 1592, 78, selected ? withAlpha(PanelRaised, 220) : withAlpha(Background, 200));
         outline(x + 52, rowY, 1592, 78, selected ? Mint : Border);
         text(x + 82, rowY + 22, tr(state.language, labels[i]), FontSize::Body, selected ? White : Muted);
         const char* value = i == 3 ? languageName(state.language) :
