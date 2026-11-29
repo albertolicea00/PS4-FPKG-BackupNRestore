@@ -1,6 +1,9 @@
 #include "ui.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
 
 namespace {
 constexpr int Width = 1920;
@@ -21,26 +24,43 @@ SDL_Color withAlpha(SDL_Color color, Uint8 alpha) {
     return color;
 }
 
-const char* pageName(Page page) {
+const char* pageName(Page page, Language language) {
     switch (page) {
-        case Page::Home: return "HOME";
-        case Page::Backup: return "BACKUP";
-        case Page::Restore: return "RESTORE";
-        case Page::Installer: return "PACKAGE INSTALLER";
-        case Page::Settings: return "SETTINGS";
+        case Page::Home: return tr(language, TextId::PageHome);
+        case Page::Backup: return tr(language, TextId::BackupLabel);
+        case Page::Restore: return tr(language, TextId::RestoreLabel);
+        case Page::Installer: return tr(language, TextId::InstallerLabel);
+        case Page::Settings: return tr(language, TextId::SettingsLabel);
     }
-    return "HOME";
+    return tr(language, TextId::PageHome);
 }
 
-const char* pageTitle(Page page) {
+const char* pageTitle(Page page, Language language) {
     switch (page) {
-        case Page::Backup: return "Back up installed FPKGs";
-        case Page::Restore: return "Restore a game from USB";
-        case Page::Installer: return "Install a local PKG";
-        case Page::Settings: return "Make the interface yours";
-        case Page::Home: return "Backup. Restore. Install.";
+        case Page::Backup: return tr(language, TextId::PageBackupTitle);
+        case Page::Restore: return tr(language, TextId::PageRestoreTitle);
+        case Page::Installer: return tr(language, TextId::PageInstallerTitle);
+        case Page::Settings: return tr(language, TextId::PageSettingsTitle);
+        case Page::Home: return tr(language, TextId::PageHomeTitle);
     }
-    return "Backup. Restore. Install.";
+    return tr(language, TextId::PageHomeTitle);
+}
+
+Page menuPage(int index) {
+    switch (index) {
+        case 0: return Page::Backup;
+        case 1: return Page::Restore;
+        case 2: return Page::Installer;
+        default: return Page::Settings;
+    }
+}
+
+const char* catalogStatus(const AppState& state) {
+    if (state.catalog.status == "Installed-title scan complete")
+        return tr(state.language, TextId::CatalogScanComplete);
+    if (state.catalog.status == "Unable to access installed-title paths")
+        return tr(state.language, TextId::CatalogAccessFail);
+    return tr(state.language, TextId::CatalogPs4Only);
 }
 }
 
@@ -53,6 +73,8 @@ void Ui::release() {
         if (entry.second.texture) SDL_DestroyTexture(entry.second.texture);
     }
     textCache.clear();
+    if (backgroundTexture) SDL_DestroyTexture(backgroundTexture);
+    backgroundTexture = nullptr;
     for (auto* font : fonts) {
         if (font) TTF_CloseFont(font);
     }
@@ -62,6 +84,7 @@ void Ui::release() {
 
 bool Ui::load(SDL_Renderer* target, const char* fontPath) {
     renderer = target;
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     const int sizes[] = {22, 29, 42, 70};
     for (int i = 0; i < 4; ++i) {
         fonts[i] = TTF_OpenFont(fontPath, sizes[i]);
@@ -69,6 +92,35 @@ bool Ui::load(SDL_Renderer* target, const char* fontPath) {
         if (i >= static_cast<int>(FontSize::Heading))
             TTF_SetFontStyle(fonts[i], TTF_STYLE_BOLD);
     }
+
+    SDL_Surface* background = SDL_CreateRGBSurfaceWithFormat(0, Width, Height, 32, SDL_PIXELFORMAT_RGBA32);
+    if (!background) return false;
+    if (SDL_MUSTLOCK(background) && SDL_LockSurface(background) < 0) {
+        SDL_FreeSurface(background);
+        return false;
+    }
+    auto* pixels = static_cast<Uint32*>(background->pixels);
+    const int stride = background->pitch / static_cast<int>(sizeof(Uint32));
+    for (int y = 0; y < Height; ++y) {
+        const float py = (static_cast<float>(y) + 0.5f) / Height;
+        const float topFade = 1.0f - py;
+        for (int x = 0; x < Width; ++x) {
+            const float px = (static_cast<float>(x) + 0.5f) / Width;
+            const float dx = (px - 0.69f) * 1.05f;
+            const float dy = (py - 0.12f) * 1.2f;
+            const float glow = std::clamp(1.0f - (dx * dx + dy * dy) * 1.35f, 0.0f, 1.0f);
+            const auto channel = [glow, topFade](int dark, int top, int highlight) {
+                return static_cast<Uint8>(std::clamp(dark + (top - dark) * topFade + highlight * glow, 0.0f, 255.0f));
+            };
+            pixels[y * stride + x] = SDL_MapRGBA(background->format,
+                channel(3, 10, 30), channel(10, 31, 55), channel(31, 76, 76), 255);
+        }
+    }
+    if (SDL_MUSTLOCK(background)) SDL_UnlockSurface(background);
+    backgroundTexture = SDL_CreateTextureFromSurface(renderer, background);
+    SDL_FreeSurface(background);
+    if (!backgroundTexture) return false;
+    SDL_SetTextureBlendMode(backgroundTexture, SDL_BLENDMODE_NONE);
     return true;
 }
 
@@ -77,6 +129,53 @@ void Ui::fill(int x, int y, int width, int height, SDL_Color color) {
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
     const SDL_Rect rect{x, y, width, height};
     SDL_RenderFillRect(renderer, &rect);
+}
+
+void Ui::gradientRect(int x, int y, int width, int height, SDL_Color top, SDL_Color bottom) {
+    if (!renderer || width <= 0 || height <= 0) return;
+    constexpr int bandHeight = 3;
+    for (int offset = 0; offset < height; offset += bandHeight) {
+        const float amount = static_cast<float>(offset) / static_cast<float>(std::max(1, height - 1));
+        const auto blend = [amount](Uint8 first, Uint8 second) {
+            return static_cast<Uint8>(first + (static_cast<float>(second) - first) * amount);
+        };
+        fill(x, y + offset, width, std::min(bandHeight, height - offset),
+             {blend(top.r, bottom.r), blend(top.g, bottom.g), blend(top.b, bottom.b),
+              blend(top.a, bottom.a)});
+    }
+}
+
+void Ui::sceneBackground() {
+    if (backgroundTexture) SDL_RenderCopy(renderer, backgroundTexture, nullptr, nullptr);
+}
+
+void Ui::waves() {
+    struct Point { float x; float y; };
+    const int offsets[] = {0, 42, 94};
+    const Uint8 alphas[] = {78, 48, 30};
+    for (std::size_t wave = 0; wave < std::size(offsets); ++wave) {
+        const float offset = static_cast<float>(offsets[wave]);
+        const Point p[] = {{-50, 720 + offset}, {300, 620 + offset}, {700, 840 + offset},
+                           {1100, 720 + offset}, {1500, 600 + offset}, {1800, 560 + offset},
+                           {1980, 650 + offset}};
+        std::vector<SDL_Point> points;
+        points.reserve(121);
+        const auto cubic = [](float a, float b, float c, float d, float t) {
+            const float u = 1.0f - t;
+            return u*u*u*a + 3*u*u*t*b + 3*u*t*t*c + t*t*t*d;
+        };
+        for (int i = 0; i <= 120; ++i) {
+            const bool second = i > 60;
+            const float t = second ? static_cast<float>(i - 60) / 60.0f : static_cast<float>(i) / 60.0f;
+            const int start = second ? 3 : 0;
+            points.push_back({
+                static_cast<int>(cubic(p[start].x, p[start+1].x, p[start+2].x, p[start+3].x, t)),
+                static_cast<int>(cubic(p[start].y, p[start+1].y, p[start+2].y, p[start+3].y, t))
+            });
+        }
+        SDL_SetRenderDrawColor(renderer, 159, 212, 255, alphas[wave]);
+        SDL_RenderDrawLines(renderer, points.data(), static_cast<int>(points.size()));
+    }
 }
 
 void Ui::outline(int x, int y, int width, int height, SDL_Color color) {
@@ -142,139 +241,185 @@ void Ui::packageMark(int x, int y, SDL_Color color) {
     line(x + 19, y + 29, x + 19, y + 9, color);
 }
 
-void Ui::header(const AppState& state) {
-    fill(0, 0, Width, 104, Background);
-    packageMark(96, 28, Mint);
-    text(152, 30, "PS4 FPKG", FontSize::Heading, White);
-    text(153, 68, "BACKUP & RESTORE", FontSize::Small, Muted);
-    line(96, 103, 1824, 103, Border);
+void Ui::tileIcon(int index, int x, int y, SDL_Color color) {
+    if (index == 0) {
+        line(x + 24, y, x + 24, y + 42, color);
+        line(x + 8, y + 27, x + 24, y + 43, color);
+        line(x + 40, y + 27, x + 24, y + 43, color);
+        line(x + 3, y + 54, x + 45, y + 54, color);
+        line(x + 3, y + 54, x + 3, y + 48, color);
+        line(x + 45, y + 54, x + 45, y + 48, color);
+    } else if (index == 1) {
+        line(x + 24, y + 43, x + 24, y + 2, color);
+        line(x + 8, y + 18, x + 24, y + 2, color);
+        line(x + 40, y + 18, x + 24, y + 2, color);
+        line(x + 3, y + 54, x + 45, y + 54, color);
+        line(x + 3, y + 54, x + 3, y + 48, color);
+        line(x + 45, y + 54, x + 45, y + 48, color);
+    } else if (index == 2) {
+        packageMark(x + 3, y + 3, color);
+    } else {
+        constexpr int radius = 21;
+        std::array<SDL_Point, 13> gear{};
+        for (std::size_t i = 0; i < gear.size(); ++i) {
+            const float angle = static_cast<float>(i) * 6.2831853f / 12.0f;
+            gear[i] = {x + 24 + static_cast<int>(std::cos(angle) * radius),
+                       y + 28 + static_cast<int>(std::sin(angle) * radius)};
+        }
+        SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+        SDL_RenderDrawLines(renderer, gear.data(), static_cast<int>(gear.size()));
+        for (int i = 0; i < 8; ++i) {
+            const float angle = static_cast<float>(i) * 6.2831853f / 8.0f;
+            line(x + 24 + static_cast<int>(std::cos(angle) * 24),
+                 y + 28 + static_cast<int>(std::sin(angle) * 24),
+                 x + 24 + static_cast<int>(std::cos(angle) * 30),
+                 y + 28 + static_cast<int>(std::sin(angle) * 30), color);
+        }
+    }
+}
 
+void Ui::header(const AppState& state) {
     const SDL_Color status = state.controllerConnected ? Mint : Amber;
-    roundedTag(1495, 30, 208, state.controllerConnected ? "CONTROLLER READY" : "CONNECT A CONTROLLER",
-               status, Panel);
-    roundedTag(1717, 30, 107, "OFFLINE", Blue, Panel);
+    text(120, 34, state.controllerConnected ? "●" : "○", FontSize::Body, status);
+    text(155, 34, tr(state.language, state.controllerConnected ? TextId::ControllerReady : TextId::ConnectController),
+         FontSize::Small, White);
+    text(440, 34, "○", FontSize::Body, Blue);
+    text(475, 34, tr(state.language, TextId::Offline), FontSize::Small, White);
+    centeredText(1640, 34, "FPKG Backup & Restore", FontSize::Heading, White);
 }
 
 void Ui::footer(const AppState& state) {
-    line(96, 957, 1824, 957, Border);
-    text(96, 976, "OFFLINE BY DESIGN", FontSize::Small, Mint);
-    text(322, 976, "No accounts, remote catalog, or network requests", FontSize::Small, Muted);
-
-    if (!state.showButtonHints) return;
-    const int y = 1023;
-    text(96, y, "X  SELECT", FontSize::Small, White);
-    text(272, y, "O  BACK", FontSize::Small, White);
-    text(448, y, "[]  TOGGLE", FontSize::Small, White);
-    text(655, y, "TRIANGLE  INFO", FontSize::Small, White);
-    text(913, y, "L1 / R1  SECTIONS", FontSize::Small, White);
+    fill(0, 996, Width, 84, withAlpha(Background, 190));
+    if (state.showButtonHints) {
+        const int y = 1023;
+        text(120, y, "X", FontSize::Body, Blue);
+        text(157, y, tr(state.language, state.page == Page::Backup ? TextId::BackupPending : TextId::Select),
+             FontSize::Small, state.page == Page::Backup ? Amber : White);
+        if (state.page == Page::Backup) {
+            text(340, y, "□", FontSize::Body, Mint);
+            text(379, y, tr(state.language, TextId::Toggle), FontSize::Small, White);
+        }
+        text(state.page == Page::Backup ? 560 : 340, y, "○", FontSize::Body, Amber);
+        text(state.page == Page::Backup ? 598 : 377, y, tr(state.language, TextId::Back), FontSize::Small, White);
+        text(state.page == Page::Backup ? 790 : 540, y, "△", FontSize::Body, Mint);
+        text(state.page == Page::Backup ? 828 : 578, y, tr(state.language, TextId::Info), FontSize::Small, White);
+    }
+    text(Width - 120 - 470, 1023, tr(state.language, TextId::OfflineByDesign), FontSize::Small, Muted);
 }
 
 void Ui::home(const AppState& state) {
-    text(112, 215, "Your packages,", FontSize::Title, White);
-    text(112, 298, "under control.", FontSize::Title, Mint);
-    text(116, 405, "One focused place to back up, restore,", FontSize::Body, Muted);
-    text(116, 449, "and install your local game packages.", FontSize::Body, Muted);
-
-    fill(116, 545, 500, 156, Panel);
-    outline(116, 545, 500, 156, Border);
-    roundedTag(142, 566, 175, "PROJECT STATUS", Blue, PanelRaised);
-    text(142, 625, "Interface preview", FontSize::Heading, White);
-    text(142, 674, "Platform services are not connected yet.", FontSize::Small, Muted);
-
-    constexpr const char* names[] = {"Backup", "Restore", "Package Installer", "Settings"};
-    constexpr const char* descriptions[] = {
-        "Copy existing FPKG files to USB",
-        "Restore packages from a backup",
-        "Browse and queue local PKGs",
-        "Controller and display preferences"
+    constexpr TextId names[] = {TextId::BackupLabel, TextId::RestoreLabel, TextId::InstallerLabel, TextId::SettingsLabel};
+    constexpr TextId descriptions[] = {
+        TextId::BackupDesc, TextId::RestoreDesc, TextId::InstallerDesc, TextId::SettingsDesc
     };
-    constexpr SDL_Color accents[] = {Mint, Blue, Amber, White};
-    const int cardX[] = {704, 1260};
-    const int cardY[] = {190, 474};
+    constexpr SDL_Color tileTop[] = {{47, 209, 163, 255}, {61, 139, 224, 255},
+                                     {224, 164, 74, 255}, {90, 107, 130, 255}};
+    constexpr SDL_Color tileBottom[] = {{15, 143, 116, 255}, {29, 90, 168, 255},
+                                        {176, 109, 28, 255}, {52, 66, 90, 255}};
+    int cursorX = 120;
     for (int i = 0; i < 4; ++i) {
-        const int x = cardX[i % 2];
-        const int y = cardY[i / 2];
         const bool selected = state.focus == i;
-        fill(x, y, 532, 250, selected ? PanelRaised : Panel);
-        outline(x, y, 532, 250, selected ? accents[i] : Border);
-        if (selected) fill(x, y, 6, 250, accents[i]);
-
-        roundedTag(x + 28, y + 24, 122, i < 3 ? "MAIN MENU" : "PREFERENCES",
-                   accents[i], Background);
-        packageMark(x + 445, y + 35, accents[i]);
-        text(x + 28, y + 88, names[i], FontSize::Heading, White);
-        text(x + 28, y + 145, descriptions[i], FontSize::Small, Muted, 445);
-        text(x + 28, y + 207, selected ? "PRESS X TO OPEN" : "SELECT TO OPEN",
-             FontSize::Small, selected ? accents[i] : Muted);
+        const int width = selected ? 300 : 200;
+        const int height = selected ? 300 : 200;
+        const int y = 560 - height;
+        if (selected) fill(cursorX - 8, y - 8, width + 16, height + 16, withAlpha({0, 0, 0, 255}, 120));
+        gradientRect(cursorX, y, width, height, tileTop[i], tileBottom[i]);
+        if (selected) {
+            outline(cursorX - 4, y - 4, width + 8, height + 8, White);
+            outline(cursorX - 3, y - 3, width + 6, height + 6, White);
+        }
+        tileIcon(i, cursorX + 24, y + 24, White);
+        text(cursorX + 24, y + height - (selected ? 70 : 56), tr(state.language, names[i]),
+             selected ? FontSize::Heading : FontSize::Body, White, width - 42);
+        cursorX += width + 14;
     }
 
-    roundedTag(704, 766, 532, "BACKUP IS DIFFERENT FROM A GAME DUMP", Amber, Panel);
-    text(704, 824, "A dump extracts game contents and may not be an installable PKG.",
-         FontSize::Small, Muted, 1060);
+    text(120, 600, pageTitle(menuPage(state.focus), state.language), FontSize::Title, White);
+    text(120, 674, tr(state.language, descriptions[state.focus]), FontSize::Body, Muted, 1000);
+    fill(120, 756, 250, 64, withAlpha(White, 245));
+    text(166, 775, tr(state.language, TextId::OpenSection), FontSize::Body, Background);
+    fill(386, 756, 250, 64, withAlpha(White, 26));
+    outline(386, 756, 250, 64, withAlpha(White, 90));
+    text(430, 775, tr(state.language, TextId::Info), FontSize::Body, White);
 }
 
 void Ui::section(const AppState& state) {
-    const int x = 112;
-    const int y = 176;
-    fill(x, y, 1696, 680, Panel);
-    outline(x, y, 1696, 680, Border);
-
-    text(x + 52, y + 42, pageName(state.page), FontSize::Small, Mint);
-    text(x + 52, y + 95, pageTitle(state.page), FontSize::Title, White);
-    const char* badge = state.page == Page::Backup ? "BACKUP ADAPTER PENDING" : "PLATFORM ADAPTER PENDING";
-    roundedTag(x + 1290, y + 52, 330, badge, Amber, Background);
-
-    line(x + 52, y + 197, x + 1644, y + 197, Border);
-    const char* first = "This screen is part of the native interface shell.";
-    const char* second = "The existing Itemzflow operation is not wired into this build yet.";
-    const char* detail = "No scan, copy, dump, or installation has been started.";
     if (state.page == Page::Backup) {
-        first = state.catalog.games.empty() ? "No installed titles were found." : "Installed titles from local metadata.";
-        second = state.catalog.status.c_str();
-        detail = "Square marks titles. Backup copying is not connected yet.";
-    } else if (state.page == Page::Restore) {
-        first = "Connected USB backups and package metadata will appear here.";
-        second = "The restore planner will order base game, update, and add-on packages.";
-        detail = "Package type and compatibility must come from metadata where available.";
-    } else if (state.page == Page::Installer) {
-        first = "A local USB PKG browser and package details will appear here.";
-        second = "The installer will use the native service and its actual completion status.";
-        detail = "No network access is required or used by this application shell.";
-    }
+        text(120, 150, pageName(state.page, state.language), FontSize::Small, Mint);
+        text(120, 190, tr(state.language, TextId::BackupInstalledTitles), FontSize::Title, White);
+        roundedTag(1450, 124, 330, tr(state.language, TextId::BackupPending), Amber,
+                   withAlpha(Background, 100));
 
-    if (state.page == Page::Backup && !state.catalog.games.empty()) {
-        text(x + 52, y + 220, "Installed titles", FontSize::Heading, White);
-        const std::size_t firstIndex = state.focus >= 5 ? static_cast<std::size_t>(state.focus - 4) : 0;
-        const std::size_t lastIndex = std::min(state.catalog.games.size(), firstIndex + 6);
+        const auto selected = std::count_if(state.catalog.games.begin(), state.catalog.games.end(),
+            [](const GameEntry& game) { return game.selected; });
+        centeredText(1660, 184, std::to_string(selected) + " " + tr(state.language, TextId::SelectedWord),
+                     FontSize::Heading, White);
+        centeredText(1660, 234, tr(state.language, TextId::TotalSizeUnavailable), FontSize::Small, Muted);
+        text(120, 278, tr(state.language, TextId::UsbStatusUnavailable), FontSize::Small, Muted);
+
+        if (state.catalog.games.empty()) {
+            centeredText(960, 510, tr(state.language, TextId::BackupNoTitles), FontSize::Heading, White);
+            centeredText(960, 574, catalogStatus(state), FontSize::Body, Muted);
+            return;
+        }
+
+        const std::size_t visibleRows = 6;
+        const std::size_t firstIndex = state.focus >= static_cast<int>(visibleRows)
+            ? static_cast<std::size_t>(state.focus) - visibleRows + 1 : 0;
+        const std::size_t lastIndex = std::min(state.catalog.games.size(), firstIndex + visibleRows);
+        constexpr SDL_Color coversTop[] = {{47, 209, 163, 255}, {61, 139, 224, 255},
+                                            {224, 164, 74, 255}, {90, 107, 130, 255}};
+        constexpr SDL_Color coversBottom[] = {{15, 143, 116, 255}, {29, 90, 168, 255},
+                                               {176, 109, 28, 255}, {52, 66, 90, 255}};
         for (std::size_t i = firstIndex; i < lastIndex; ++i) {
-            const int rowY = y + 286 + static_cast<int>(i - firstIndex) * 54;
+            const int rowY = 330 + static_cast<int>(i - firstIndex) * 96;
             const bool focused = static_cast<int>(i) == state.focus;
             const auto& game = state.catalog.games[i];
-            fill(x + 52, rowY, 1592, 46, focused ? PanelRaised : Background);
-            outline(x + 52, rowY, 1592, 46, focused ? Mint : Border);
-            text(x + 72, rowY + 9, game.selected ? "[X]" : "[ ]", FontSize::Small,
-                 game.selected ? Mint : Muted);
-            text(x + 145, rowY + 8, game.name, FontSize::Small, White, 660);
-            text(x + 810, rowY + 9, game.titleId, FontSize::Small, Muted);
-            text(x + 1010, rowY + 9, game.version.empty() ? "Version unavailable" : game.version,
-                 FontSize::Small, Muted);
-            const char* packageType = !game.fpkgKnown ? "TYPE UNKNOWN" : (game.fpkg ? "FPKG" : "RETAIL PKG");
-            roundedTag(x + 1390, rowY + 2, 184, packageType,
-                       game.fpkgKnown && game.fpkg ? Mint : Amber, Panel);
-            if (!game.patchPath.empty())
-                text(x + 1230, rowY + 9, "PATCH", FontSize::Small, Blue);
-        }
-        text(x + 52, y + 626, detail, FontSize::Small, Muted);
-    } else {
-        text(x + 52, y + 245, first, FontSize::Heading, White);
-        text(x + 52, y + 316, second, FontSize::Body, Muted);
-        text(x + 52, y + 369, detail, FontSize::Body, Muted);
+            if (focused) {
+                fill(120, rowY, 1680, 96, withAlpha(White, 31));
+                fill(120, rowY, 6, 96, Mint);
+            }
+            if (game.selected) fill(146, rowY + 34, 28, 28, Mint);
+            else outline(146, rowY + 34, 28, 28, withAlpha(White, 180));
+            gradientRect(210, rowY + 12, 96, 72, coversTop[i % 4], coversBottom[i % 4]);
+            tileIcon(static_cast<int>(i % 4), 231, rowY + 19, White);
 
-        fill(x + 52, y + 471, 1592, 128, Background);
-        outline(x + 52, y + 471, 1592, 128, Border);
-        text(x + 80, y + 495, "CURRENT STATE", FontSize::Small, Blue);
-        text(x + 80, y + 538, "Idle - no operation has been queued", FontSize::Body, White);
+            text(336, rowY + 31, game.name, FontSize::Body, White, 620);
+            text(1010, rowY + 35, game.titleId, FontSize::Small, Muted);
+            text(1275, rowY + 35,
+                 game.version.empty() ? tr(state.language, TextId::VersionUnavailable) : game.version,
+                 FontSize::Small, Muted);
+            if (!game.patchPath.empty()) text(1455, rowY + 35, tr(state.language, TextId::Patch), FontSize::Small, Blue);
+            const char* packageType = !game.fpkgKnown ? tr(state.language, TextId::TypeUnknown) :
+                (game.fpkg ? tr(state.language, TextId::FpkgType) : tr(state.language, TextId::RetailPkg));
+            roundedTag(1590, rowY + 27, 180, packageType,
+                       game.fpkgKnown && game.fpkg ? Mint : Amber, withAlpha(Background, 60));
+            line(120, rowY + 95, 1800, rowY + 95, withAlpha(White, 35));
+        }
+        centeredText(960, 930, tr(state.language, TextId::OriginalUntouched), FontSize::Small, Muted);
+        return;
     }
+
+    const int x = 120;
+    const int y = 150;
+    text(x, y, pageName(state.page, state.language), FontSize::Small, Mint);
+    text(x, y + 40, pageTitle(state.page, state.language), FontSize::Title, White);
+    const char* badge = tr(state.language, TextId::AdapterPending);
+    roundedTag(1440, y + 25, 330, badge, Amber, withAlpha(Background, 120));
+    fill(x, 300, 1680, 580, withAlpha(Background, 105));
+    line(x + 32, 485, 1780, 485, withAlpha(White, 45));
+
+    if (state.page == Page::Restore) {
+        text(x + 48, 360, tr(state.language, TextId::RestoreLine1), FontSize::Heading, White);
+        text(x + 48, 424, tr(state.language, TextId::RestoreLine2), FontSize::Body, Muted);
+        text(x + 48, 530, tr(state.language, TextId::RestoreLine3), FontSize::Body, Muted);
+    } else if (state.page == Page::Installer) {
+        text(x + 48, 360, tr(state.language, TextId::InstallerLine1), FontSize::Heading, White);
+        text(x + 48, 424, tr(state.language, TextId::InstallerLine2), FontSize::Body, Muted);
+        text(x + 48, 530, tr(state.language, TextId::InstallerLine3), FontSize::Body, Muted);
+    }
+    text(x + 48, 692, tr(state.language, TextId::CurrentState), FontSize::Small, Blue);
+    text(x + 48, 738, tr(state.language, TextId::IdleNoOperation), FontSize::Body, White);
 }
 
 void Ui::settings(const AppState& state) {
@@ -282,28 +427,31 @@ void Ui::settings(const AppState& state) {
     const int y = 176;
     fill(x, y, 1696, 680, Panel);
     outline(x, y, 1696, 680, Border);
-    text(x + 52, y + 42, "SETTINGS", FontSize::Small, Mint);
-    text(x + 52, y + 95, pageTitle(Page::Settings), FontSize::Title, White);
-    text(x + 52, y + 182, "These interface preferences apply for this session.", FontSize::Body, Muted);
+    text(x + 52, y + 42, tr(state.language, TextId::SettingsLabel), FontSize::Small, Mint);
+    text(x + 52, y + 95, pageTitle(Page::Settings, state.language), FontSize::Title, White);
+    text(x + 52, y + 182, tr(state.language, TextId::SettingsDescription), FontSize::Body, Muted);
 
-    constexpr const char* labels[] = {
-        "Show television safe-area guide",
-        "Show controller button hints",
-        "Cross confirms / Circle goes back"
+    constexpr TextId labels[] = {
+        TextId::SettingSafeArea,
+        TextId::SettingHints,
+        TextId::SettingConfirm,
+        TextId::SettingLanguage
     };
     const bool values[] = {state.showSafeArea, state.showButtonHints, state.crossConfirms};
-    for (int i = 0; i < 3; ++i) {
-        const int rowY = y + 258 + i * 104;
+    for (int i = 0; i < 4; ++i) {
+        const int rowY = y + 238 + i * 94;
         const bool selected = state.focus == i;
-        fill(x + 52, rowY, 1592, 82, selected ? PanelRaised : Background);
-        outline(x + 52, rowY, 1592, 82, selected ? Mint : Border);
-        text(x + 82, rowY + 23, labels[i], FontSize::Body, selected ? White : Muted);
-        const SDL_Color valueColor = values[i] ? Mint : Muted;
-        roundedTag(x + 1450, rowY + 19, 150, values[i] ? "ON" : "OFF", valueColor,
-                   values[i] ? DarkMint : Panel);
+        fill(x + 52, rowY, 1592, 78, selected ? PanelRaised : Background);
+        outline(x + 52, rowY, 1592, 78, selected ? Mint : Border);
+        text(x + 82, rowY + 22, tr(state.language, labels[i]), FontSize::Body, selected ? White : Muted);
+        const char* value = i == 3 ? languageName(state.language) :
+            tr(state.language, values[i] ? TextId::On : TextId::Off);
+        const SDL_Color valueColor = i == 3 || values[i] ? Mint : Muted;
+        roundedTag(x + 1360, rowY + 18, 240, value, valueColor,
+                   i == 3 || values[i] ? DarkMint : Panel);
     }
 
-    text(x + 52, y + 610, "The app does not connect to the internet.", FontSize::Small, Blue);
+    text(x + 52, y + 610, tr(state.language, TextId::OfflineNotice), FontSize::Small, Blue);
 }
 
 void Ui::safeAreaOverlay() {
@@ -311,23 +459,25 @@ void Ui::safeAreaOverlay() {
     outline(96, 96, Width - 192, Height - 192, withAlpha(Blue, 150));
 }
 
-void Ui::helpOverlay() {
+void Ui::helpOverlay(Language language) {
     fill(0, 0, Width, Height, withAlpha(Background, 220));
     fill(360, 260, 1200, 560, PanelRaised);
     outline(360, 260, 1200, 560, Mint);
-    text(420, 316, "Controller guide", FontSize::Title, White);
+    text(420, 316, tr(language, TextId::HelpTitle), FontSize::Title, White);
     line(420, 405, 1500, 405, Border);
-    text(420, 450, "D-Pad / left stick    Move focus", FontSize::Body, White);
-    text(420, 508, "Cross                  Select / confirm", FontSize::Body, White);
-    text(420, 566, "Circle                 Go back", FontSize::Body, White);
-    text(420, 624, "Square                 Toggle selected setting", FontSize::Body, White);
-    text(420, 682, "Triangle               Show or close this guide", FontSize::Body, White);
-    text(420, 756, "L1 / R1                Move between sections", FontSize::Body, White);
+    text(420, 450, tr(language, TextId::HelpMove), FontSize::Body, White);
+    text(420, 508, tr(language, TextId::HelpConfirm), FontSize::Body, White);
+    text(420, 566, tr(language, TextId::HelpBack), FontSize::Body, White);
+    text(420, 624, tr(language, TextId::HelpToggle), FontSize::Body, White);
+    text(420, 682, tr(language, TextId::HelpInfo), FontSize::Body, White);
+    text(420, 756, tr(language, TextId::HelpSections), FontSize::Body, White);
 }
 
 void Ui::render(const AppState& state) {
-    SDL_SetRenderDrawColor(renderer, Background.r, Background.g, Background.b, Background.a);
+    SDL_SetRenderDrawColor(renderer, 3, 10, 31, 255);
     SDL_RenderClear(renderer);
+    sceneBackground();
+    waves();
     header(state);
     if (state.page == Page::Home)
         home(state);
@@ -337,5 +487,5 @@ void Ui::render(const AppState& state) {
         section(state);
     footer(state);
     if (state.showSafeArea) safeAreaOverlay();
-    if (state.showHelp) helpOverlay();
+    if (state.showHelp) helpOverlay(state.language);
 }

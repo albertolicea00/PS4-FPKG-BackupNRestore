@@ -23,10 +23,14 @@ private:
     };
 
     SDL_Renderer* renderer = nullptr;
+    SDL_Texture* backgroundTexture = nullptr;
     TTF_Font* fonts[4]{};
     std::map<std::string, TextTexture> textCache;
 
     void fill(int x, int y, int width, int height, SDL_Color color);
+    void gradientRect(int x, int y, int width, int height, SDL_Color top, SDL_Color bottom);
+    void sceneBackground();
+    void waves();
     void outline(int x, int y, int width, int height, SDL_Color color);
     void line(int x1, int y1, int x2, int y2, SDL_Color color);
     void text(int x, int y, const std::string& value, FontSize size,
@@ -36,12 +40,13 @@ private:
     void roundedTag(int x, int y, int width, const std::string& label,
                     SDL_Color foreground, SDL_Color background);
     void packageMark(int x, int y, SDL_Color color);
+    void tileIcon(int index, int x, int y, SDL_Color color);
     void header(const AppState& state);
     void footer(const AppState& state);
     void home(const AppState& state);
     void section(const AppState& state);
     void settings(const AppState& state);
-    void helpOverlay();
+    void helpOverlay(Language language);
     void safeAreaOverlay();
     TextTexture* getText(const std::string& value, FontSize size, SDL_Color color);
 };

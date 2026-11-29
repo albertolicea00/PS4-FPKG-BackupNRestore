@@ -1,6 +1,7 @@
 #pragma once
 
 #include "catalog.h"
+#include "i18n.h"
 
 enum class Page {
     Home,
@@ -34,6 +35,7 @@ struct AppState {
     bool showHelp = false;
     bool controllerConnected = false;
     CatalogSnapshot catalog;
+    Language language = Language::English;
 };
 
 void dispatch(AppState& state, Action action);

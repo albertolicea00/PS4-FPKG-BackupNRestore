@@ -23,11 +23,17 @@ int sectionForPage(Page page) {
     return 0;
 }
 
-void toggleFocusedSetting(AppState& state) {
+void toggleFocusedSetting(AppState& state, int languageDirection = 1) {
     switch (state.focus) {
         case 0: state.showSafeArea = !state.showSafeArea; break;
         case 1: state.showButtonHints = !state.showButtonHints; break;
         case 2: state.crossConfirms = !state.crossConfirms; break;
+        case 3: {
+            constexpr int LanguageCount = static_cast<int>(Language::Count);
+            const int current = static_cast<int>(state.language);
+            state.language = static_cast<Language>((current + languageDirection + LanguageCount) % LanguageCount);
+            break;
+        }
         default: break;
     }
 }
@@ -95,14 +101,17 @@ void dispatch(AppState& state, Action action) {
     }
 
     if (state.page == Page::Settings) {
-        constexpr int SettingCount = 3;
+        constexpr int SettingCount = 4;
         if (action == Action::Up)
             state.focus = (state.focus + SettingCount - 1) % SettingCount;
         else if (action == Action::Down)
             state.focus = (state.focus + 1) % SettingCount;
-        else if (action == Action::Confirm || action == Action::Toggle ||
-                 action == Action::Left || action == Action::Right)
+        else if (action == Action::Left || action == Action::Right) {
+            if (state.focus == 3) toggleFocusedSetting(state, action == Action::Right ? 1 : -1);
+            else toggleFocusedSetting(state);
+        } else if (action == Action::Confirm || action == Action::Toggle) {
             toggleFocusedSetting(state);
+        }
         return;
     }
 
