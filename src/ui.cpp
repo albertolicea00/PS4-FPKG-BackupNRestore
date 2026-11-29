@@ -8,7 +8,7 @@
 namespace {
 constexpr int Width = 1920;
 constexpr int Height = 1080;
-constexpr SDL_Color Background{8, 14, 24, 255};
+constexpr SDL_Color Background{6, 26, 61, 255};
 constexpr SDL_Color Panel{15, 25, 39, 255};
 constexpr SDL_Color PanelRaised{22, 35, 51, 255};
 constexpr SDL_Color Border{39, 58, 77, 255};
@@ -46,6 +46,17 @@ const char* pageTitle(Page page, Language language) {
     return tr(language, TextId::PageHomeTitle);
 }
 
+const char* backupSectionLabel(Language language) {
+    switch (language) {
+        case Language::Spanish: return "COPIA";
+        case Language::Portuguese: return "CÓPIA";
+        case Language::French: return "SAUVEGARDE";
+        case Language::German: return "SICHERUNG";
+        case Language::Italian: return "BACKUP";
+        default: return "BACKUP";
+    }
+}
+
 Page menuPage(int index) {
     switch (index) {
         case 0: return Page::Backup;
@@ -61,6 +72,31 @@ const char* catalogStatus(const AppState& state) {
     if (state.catalog.status == "Unable to access installed-title paths")
         return tr(state.language, TextId::CatalogAccessFail);
     return tr(state.language, TextId::CatalogPs4Only);
+}
+
+float cubic(float a, float b, float c, float d, float t) {
+    const float u = 1.0f - t;
+    return u*u*u*a + 3*u*u*t*b + 3*u*t*t*c + t*t*t*d;
+}
+
+float waveFillEdge(float x) {
+    const bool secondCurve = x > 1100.0f;
+    const float x0 = secondCurve ? 1100.0f : -50.0f;
+    const float x1 = secondCurve ? 1500.0f : 300.0f;
+    const float x2 = secondCurve ? 1800.0f : 700.0f;
+    const float x3 = secondCurve ? 1980.0f : 1100.0f;
+    const float y0 = secondCurve ? 720.0f : 720.0f;
+    const float y1 = secondCurve ? 600.0f : 620.0f;
+    const float y2 = secondCurve ? 560.0f : 840.0f;
+    const float y3 = secondCurve ? 650.0f : 720.0f;
+    float low = 0.0f;
+    float high = 1.0f;
+    for (int i = 0; i < 20; ++i) {
+        const float middle = (low + high) * 0.5f;
+        if (cubic(x0, x1, x2, x3, middle) < x) low = middle;
+        else high = middle;
+    }
+    return cubic(y0, y1, y2, y3, (low + high) * 0.5f);
 }
 }
 
@@ -78,18 +114,18 @@ void Ui::release() {
     for (auto* font : fonts) {
         if (font) TTF_CloseFont(font);
     }
-    fonts[0] = fonts[1] = fonts[2] = fonts[3] = nullptr;
+    for (auto& font : fonts) font = nullptr;
     renderer = nullptr;
 }
 
 bool Ui::load(SDL_Renderer* target, const char* fontPath) {
     renderer = target;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    const int sizes[] = {22, 29, 42, 70};
-    for (int i = 0; i < 4; ++i) {
+    const int sizes[] = {16, 22, 34, 56, 44, 26, 40};
+    for (int i = 0; i < 7; ++i) {
         fonts[i] = TTF_OpenFont(fontPath, sizes[i]);
         if (!fonts[i]) return false;
-        if (i >= static_cast<int>(FontSize::Heading))
+        if (i == static_cast<int>(FontSize::Heading))
             TTF_SetFontStyle(fonts[i], TTF_STYLE_BOLD);
     }
 
@@ -101,19 +137,35 @@ bool Ui::load(SDL_Renderer* target, const char* fontPath) {
     }
     auto* pixels = static_cast<Uint32*>(background->pixels);
     const int stride = background->pitch / static_cast<int>(sizeof(Uint32));
+    std::array<float, Width> waveEdges{};
+    for (int x = 0; x < Width; ++x) waveEdges[x] = waveFillEdge(static_cast<float>(x));
     for (int y = 0; y < Height; ++y) {
         const float py = (static_cast<float>(y) + 0.5f) / Height;
-        const float topFade = 1.0f - py;
+        const float radiusY = (py - 0.10f) / 0.90f;
         for (int x = 0; x < Width; ++x) {
             const float px = (static_cast<float>(x) + 0.5f) / Width;
-            const float dx = (px - 0.69f) * 1.05f;
-            const float dy = (py - 0.12f) * 1.2f;
-            const float glow = std::clamp(1.0f - (dx * dx + dy * dy) * 1.35f, 0.0f, 1.0f);
-            const auto channel = [glow, topFade](int dark, int top, int highlight) {
-                return static_cast<Uint8>(std::clamp(dark + (top - dark) * topFade + highlight * glow, 0.0f, 255.0f));
+            const float radiusX = (px - 0.70f) / 1.20f;
+            const float radius = std::sqrt(radiusX * radiusX + radiusY * radiusY);
+            constexpr float stops[] = {0.0f, 0.32f, 0.62f, 1.0f};
+            constexpr SDL_Color colors[] = {{42, 111, 196, 255}, {21, 74, 147, 255},
+                                            {11, 44, 99, 255}, {6, 26, 61, 255}};
+            int stop = 0;
+            while (stop < 2 && radius > stops[stop + 1]) ++stop;
+            const float amount = std::clamp((radius - stops[stop]) /
+                (stops[stop + 1] - stops[stop]), 0.0f, 1.0f);
+            auto channel = [amount](Uint8 first, Uint8 second) {
+                return static_cast<int>(first + (static_cast<float>(second) - first) * amount);
             };
+            int red = channel(colors[stop].r, colors[stop + 1].r);
+            int green = channel(colors[stop].g, colors[stop + 1].g);
+            int blue = channel(colors[stop].b, colors[stop + 1].b);
+            if (static_cast<float>(y) >= waveEdges[x]) {
+                red += (255 - red) * 3 / 100;
+                green += (255 - green) * 3 / 100;
+                blue += (255 - blue) * 3 / 100;
+            }
             pixels[y * stride + x] = SDL_MapRGBA(background->format,
-                channel(3, 10, 30), channel(10, 31, 55), channel(31, 76, 76), 255);
+                static_cast<Uint8>(red), static_cast<Uint8>(green), static_cast<Uint8>(blue), 255);
         }
     }
     if (SDL_MUSTLOCK(background)) SDL_UnlockSurface(background);
@@ -151,8 +203,8 @@ void Ui::sceneBackground() {
 
 void Ui::waves() {
     struct Point { float x; float y; };
-    const int offsets[] = {0, 42, 94};
-    const Uint8 alphas[] = {78, 48, 30};
+    const int offsets[] = {40, 80, 130};
+    const Uint8 alphas[] = {100, 58, 34};
     for (std::size_t wave = 0; wave < std::size(offsets); ++wave) {
         const float offset = static_cast<float>(offsets[wave]);
         const Point p[] = {{-50, 720 + offset}, {300, 620 + offset}, {700, 840 + offset},
@@ -160,10 +212,6 @@ void Ui::waves() {
                            {1980, 650 + offset}};
         std::vector<SDL_Point> points;
         points.reserve(121);
-        const auto cubic = [](float a, float b, float c, float d, float t) {
-            const float u = 1.0f - t;
-            return u*u*u*a + 3*u*u*t*b + 3*u*t*t*c + t*t*t*d;
-        };
         for (int i = 0; i <= 120; ++i) {
             const bool second = i > 60;
             const float t = second ? static_cast<float>(i - 60) / 60.0f : static_cast<float>(i) / 60.0f;
@@ -189,6 +237,25 @@ void Ui::line(int x1, int y1, int x2, int y2, SDL_Color color) {
     if (!renderer) return;
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
     SDL_RenderDrawLine(renderer, x1, y1, x2, y2);
+}
+
+void Ui::circleMark(int centerX, int centerY, int radius, SDL_Color color) {
+    std::array<SDL_Point, 33> points{};
+    for (int i = 0; i <= 32; ++i) {
+        const float angle = static_cast<float>(i) * 6.2831853f / 32.0f;
+        points[static_cast<std::size_t>(i)] = {
+            centerX + static_cast<int>(std::lround(std::cos(angle) * radius)),
+            centerY + static_cast<int>(std::lround(std::sin(angle) * radius))
+        };
+    }
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    SDL_RenderDrawLines(renderer, points.data(), static_cast<int>(points.size()));
+}
+
+void Ui::triangleMark(int x, int y, int size, SDL_Color color) {
+    line(x + size / 2, y, x + size, y + size, color);
+    line(x + size, y + size, x, y + size, color);
+    line(x, y + size, x + size / 2, y, color);
 }
 
 Ui::TextTexture* Ui::getText(const std::string& value, FontSize size, SDL_Color color) {
@@ -233,78 +300,91 @@ void Ui::roundedTag(int x, int y, int width, const std::string& label,
     text(x + 16, y + 10, label, FontSize::Small, foreground);
 }
 
-void Ui::packageMark(int x, int y, SDL_Color color) {
-    outline(x, y + 9, 38, 32, color);
-    line(x, y + 18, x + 19, y + 29, color);
-    line(x + 38, y + 18, x + 19, y + 29, color);
-    line(x + 19, y + 29, x + 19, y + 41, color);
-    line(x + 19, y + 29, x + 19, y + 9, color);
-}
-
-void Ui::tileIcon(int index, int x, int y, SDL_Color color) {
+void Ui::tileIcon(int index, int x, int y, SDL_Color color, int size) {
+    const float scale = static_cast<float>(size) / 48.0f;
+    const auto at = [scale](int value) { return static_cast<int>(std::lround(value * scale)); };
+    const auto drawLine = [this, x, y, &at, color](int x1, int y1, int x2, int y2) {
+        line(x + at(x1), y + at(y1), x + at(x2), y + at(y2), color);
+    };
     if (index == 0) {
-        line(x + 24, y, x + 24, y + 42, color);
-        line(x + 8, y + 27, x + 24, y + 43, color);
-        line(x + 40, y + 27, x + 24, y + 43, color);
-        line(x + 3, y + 54, x + 45, y + 54, color);
-        line(x + 3, y + 54, x + 3, y + 48, color);
-        line(x + 45, y + 54, x + 45, y + 48, color);
+        drawLine(24, 0, 24, 42);
+        drawLine(8, 27, 24, 43);
+        drawLine(40, 27, 24, 43);
+        drawLine(3, 54, 45, 54);
+        drawLine(3, 54, 3, 48);
+        drawLine(45, 54, 45, 48);
     } else if (index == 1) {
-        line(x + 24, y + 43, x + 24, y + 2, color);
-        line(x + 8, y + 18, x + 24, y + 2, color);
-        line(x + 40, y + 18, x + 24, y + 2, color);
-        line(x + 3, y + 54, x + 45, y + 54, color);
-        line(x + 3, y + 54, x + 3, y + 48, color);
-        line(x + 45, y + 54, x + 45, y + 48, color);
+        drawLine(24, 43, 24, 2);
+        drawLine(8, 18, 24, 2);
+        drawLine(40, 18, 24, 2);
+        drawLine(3, 54, 45, 54);
+        drawLine(3, 54, 3, 48);
+        drawLine(45, 54, 45, 48);
     } else if (index == 2) {
-        packageMark(x + 3, y + 3, color);
+        const int left = x + at(6);
+        const int top = y + at(12);
+        const int width = at(38);
+        const int height = at(32);
+        outline(left, top, width, height, color);
+        drawLine(6, 21, 25, 32);
+        drawLine(44, 21, 25, 32);
+        drawLine(25, 32, 25, 44);
+        drawLine(25, 32, 25, 12);
     } else {
         constexpr int radius = 21;
         std::array<SDL_Point, 13> gear{};
         for (std::size_t i = 0; i < gear.size(); ++i) {
             const float angle = static_cast<float>(i) * 6.2831853f / 12.0f;
-            gear[i] = {x + 24 + static_cast<int>(std::cos(angle) * radius),
-                       y + 28 + static_cast<int>(std::sin(angle) * radius)};
+            gear[i] = {x + at(24 + static_cast<int>(std::cos(angle) * radius)),
+                       y + at(28 + static_cast<int>(std::sin(angle) * radius))};
         }
         SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
         SDL_RenderDrawLines(renderer, gear.data(), static_cast<int>(gear.size()));
         for (int i = 0; i < 8; ++i) {
             const float angle = static_cast<float>(i) * 6.2831853f / 8.0f;
-            line(x + 24 + static_cast<int>(std::cos(angle) * 24),
-                 y + 28 + static_cast<int>(std::sin(angle) * 24),
-                 x + 24 + static_cast<int>(std::cos(angle) * 30),
-                 y + 28 + static_cast<int>(std::sin(angle) * 30), color);
+            drawLine(24 + static_cast<int>(std::cos(angle) * 24),
+                     28 + static_cast<int>(std::sin(angle) * 24),
+                     24 + static_cast<int>(std::cos(angle) * 30),
+                     28 + static_cast<int>(std::sin(angle) * 30));
         }
     }
 }
 
 void Ui::header(const AppState& state) {
     const SDL_Color status = state.controllerConnected ? Mint : Amber;
-    text(120, 34, state.controllerConnected ? "●" : "○", FontSize::Body, status);
+    if (state.controllerConnected) {
+        for (int y = -7; y <= 7; ++y) {
+            const int halfWidth = static_cast<int>(std::sqrt(49 - y * y));
+            fill(131 - halfWidth, 45 + y, halfWidth * 2 + 1, 1, status);
+        }
+    } else {
+        circleMark(131, 45, 8, status);
+    }
     text(155, 34, tr(state.language, state.controllerConnected ? TextId::ControllerReady : TextId::ConnectController),
-         FontSize::Small, White);
-    text(440, 34, "○", FontSize::Body, Blue);
-    text(475, 34, tr(state.language, TextId::Offline), FontSize::Small, White);
-    centeredText(1640, 34, "FPKG Backup & Restore", FontSize::Heading, White);
+         FontSize::Body, White);
+    circleMark(451, 45, 8, Blue);
+    text(475, 34, tr(state.language, TextId::Offline), FontSize::Body, White);
+    centeredText(1640, 34, "FPKG Backup & Restore", FontSize::Brand, White);
 }
 
 void Ui::footer(const AppState& state) {
-    fill(0, 996, Width, 84, withAlpha(Background, 190));
+    fill(0, 996, Width, 84, withAlpha({3, 14, 36, 255}, 90));
     if (state.showButtonHints) {
         const int y = 1023;
         text(120, y, "X", FontSize::Body, Blue);
         text(157, y, tr(state.language, state.page == Page::Backup ? TextId::BackupPending : TextId::Select),
-             FontSize::Small, state.page == Page::Backup ? Amber : White);
+             FontSize::Body, state.page == Page::Backup ? Amber : White);
         if (state.page == Page::Backup) {
-            text(340, y, "□", FontSize::Body, Mint);
-            text(379, y, tr(state.language, TextId::Toggle), FontSize::Small, White);
+            outline(340, y + 3, 19, 19, Mint);
+            text(379, y, tr(state.language, TextId::Toggle), FontSize::Body, White);
         }
-        text(state.page == Page::Backup ? 560 : 340, y, "○", FontSize::Body, Amber);
-        text(state.page == Page::Backup ? 598 : 377, y, tr(state.language, TextId::Back), FontSize::Small, White);
-        text(state.page == Page::Backup ? 790 : 540, y, "△", FontSize::Body, Mint);
-        text(state.page == Page::Backup ? 828 : 578, y, tr(state.language, TextId::Info), FontSize::Small, White);
+        circleMark((state.page == Page::Backup ? 560 : 340) + 10, y + 13, 8, Amber);
+        text(state.page == Page::Backup ? 598 : 377, y, tr(state.language, TextId::Back), FontSize::Body, White);
+        triangleMark(state.page == Page::Backup ? 790 : 540, y + 2, 18, Mint);
+        text(state.page == Page::Backup ? 828 : 578, y, tr(state.language, TextId::Info), FontSize::Body, White);
     }
-    text(Width - 120 - 470, 1023, tr(state.language, TextId::OfflineByDesign), FontSize::Small, Muted);
+    const TextId footerStatus = state.page == Page::Backup ? TextId::OriginalUntouched : TextId::OfflineByDesign;
+    text(Width - 120 - 470, 1023, tr(state.language, footerStatus), FontSize::Body, Muted, 470);
 }
 
 void Ui::home(const AppState& state) {
@@ -328,34 +408,31 @@ void Ui::home(const AppState& state) {
             outline(cursorX - 4, y - 4, width + 8, height + 8, White);
             outline(cursorX - 3, y - 3, width + 6, height + 6, White);
         }
-        tileIcon(i, cursorX + 24, y + 24, White);
+        tileIcon(i, cursorX + 24, y + 24, White, selected ? 84 : 56);
         text(cursorX + 24, y + height - (selected ? 70 : 56), tr(state.language, names[i]),
              selected ? FontSize::Heading : FontSize::Body, White, width - 42);
         cursorX += width + 14;
     }
 
-    text(120, 600, pageTitle(menuPage(state.focus), state.language), FontSize::Title, White);
-    text(120, 674, tr(state.language, descriptions[state.focus]), FontSize::Body, Muted, 1000);
-    fill(120, 756, 250, 64, withAlpha(White, 245));
-    text(166, 775, tr(state.language, TextId::OpenSection), FontSize::Body, Background);
-    fill(386, 756, 250, 64, withAlpha(White, 26));
-    outline(386, 756, 250, 64, withAlpha(White, 90));
-    text(430, 775, tr(state.language, TextId::Info), FontSize::Body, White);
+    text(120, 600, pageTitle(menuPage(state.focus), state.language), FontSize::InfoTitle, White);
+    text(120, 666, tr(state.language, descriptions[state.focus]), FontSize::Body, Muted, 1000);
+    fill(120, 726, 170, 58, withAlpha(White, 245));
+    text(160, 743, tr(state.language, TextId::OpenSection), FontSize::Body, Background);
+    fill(290, 726, 210, 58, withAlpha(White, 26));
+    outline(290, 726, 210, 58, withAlpha(White, 90));
+    text(330, 743, tr(state.language, TextId::Info), FontSize::Body, White);
 }
 
 void Ui::section(const AppState& state) {
     if (state.page == Page::Backup) {
-        text(120, 150, pageName(state.page, state.language), FontSize::Small, Mint);
+        text(120, 150, backupSectionLabel(state.language), FontSize::Body, Mint);
         text(120, 190, tr(state.language, TextId::BackupInstalledTitles), FontSize::Title, White);
-        roundedTag(1450, 124, 330, tr(state.language, TextId::BackupPending), Amber,
-                   withAlpha(Background, 100));
-
         const auto selected = std::count_if(state.catalog.games.begin(), state.catalog.games.end(),
             [](const GameEntry& game) { return game.selected; });
         centeredText(1660, 184, std::to_string(selected) + " " + tr(state.language, TextId::SelectedWord),
-                     FontSize::Heading, White);
-        centeredText(1660, 234, tr(state.language, TextId::TotalSizeUnavailable), FontSize::Small, Muted);
-        text(120, 278, tr(state.language, TextId::UsbStatusUnavailable), FontSize::Small, Muted);
+                     FontSize::Summary, White);
+        centeredText(1660, 234, tr(state.language, TextId::TotalSizeUnavailable), FontSize::Body, Muted);
+        text(120, 278, tr(state.language, TextId::UsbStatusUnavailable), FontSize::Body, Muted);
 
         if (state.catalog.games.empty()) {
             centeredText(960, 510, tr(state.language, TextId::BackupNoTitles), FontSize::Heading, White);
@@ -382,21 +459,19 @@ void Ui::section(const AppState& state) {
             if (game.selected) fill(146, rowY + 34, 28, 28, Mint);
             else outline(146, rowY + 34, 28, 28, withAlpha(White, 180));
             gradientRect(210, rowY + 12, 96, 72, coversTop[i % 4], coversBottom[i % 4]);
-            tileIcon(static_cast<int>(i % 4), 231, rowY + 19, White);
 
             text(336, rowY + 31, game.name, FontSize::Body, White, 620);
-            text(1010, rowY + 35, game.titleId, FontSize::Small, Muted);
+            text(1010, rowY + 35, game.titleId, FontSize::Body, Muted);
             text(1275, rowY + 35,
                  game.version.empty() ? tr(state.language, TextId::VersionUnavailable) : game.version,
-                 FontSize::Small, Muted);
-            if (!game.patchPath.empty()) text(1455, rowY + 35, tr(state.language, TextId::Patch), FontSize::Small, Blue);
+                 FontSize::Body, Muted);
+            if (!game.patchPath.empty()) text(1455, rowY + 35, tr(state.language, TextId::Patch), FontSize::Body, Blue);
             const char* packageType = !game.fpkgKnown ? tr(state.language, TextId::TypeUnknown) :
                 (game.fpkg ? tr(state.language, TextId::FpkgType) : tr(state.language, TextId::RetailPkg));
             roundedTag(1590, rowY + 27, 180, packageType,
                        game.fpkgKnown && game.fpkg ? Mint : Amber, withAlpha(Background, 60));
             line(120, rowY + 95, 1800, rowY + 95, withAlpha(White, 35));
         }
-        centeredText(960, 930, tr(state.language, TextId::OriginalUntouched), FontSize::Small, Muted);
         return;
     }
 

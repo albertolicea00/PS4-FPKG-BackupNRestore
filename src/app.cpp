@@ -78,17 +78,11 @@ void dispatch(AppState& state, Action action) {
 
     if (state.page == Page::Home) {
         switch (action) {
-            case Action::Up:
-                if (state.focus >= 2) state.focus -= 2;
-                break;
-            case Action::Down:
-                if (state.focus < 2) state.focus += 2;
-                break;
             case Action::Left:
-                if (state.focus % 2 == 1) --state.focus;
+                state.focus = (state.focus + SectionCount - 1) % SectionCount;
                 break;
             case Action::Right:
-                if (state.focus % 2 == 0) ++state.focus;
+                state.focus = (state.focus + 1) % SectionCount;
                 break;
             case Action::Confirm:
                 state.page = pageForSection(state.focus);
