@@ -57,3 +57,5 @@ No choice between vendored source, a Git submodule, or another approach has been
 ## Build and package flow
 
 The developer host is Ubuntu on WSL 2 with OpenOrbis, following DS4Health. The Makefile builds a PS4 executable/package and an optional desktop preview; the installable `.pkg` is written under `dist/` and can be copied to Windows through `/mnt/c/...`. Itemzflow's operation sources require `ORBISDEV`, so binary/source compatibility between that integration and this UI build remains an explicit risk. See [Contributing](../CONTRIBUTING.md) for the WSL export steps.
+
+The application icon artwork is kept at [`assets/app-icon.png`](../assets/app-icon.png). The packaged PS4 icon is [`sce_sys/icon0.png`](../sce_sys/icon0.png), generated from that square artwork at 512 × 512; the package staging step copies it to `sce_sys/icon0.png`.

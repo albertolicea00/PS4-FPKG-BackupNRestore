@@ -115,7 +115,7 @@ $(STAGE)/sce_sys/param.sfo: sce_sys/metadata.mk Makefile | check-pkg
 	"$(PKG_TOOL)" sfo_setentry "$@" TITLE_ID --type Utf8 --maxsize 12 --value "$(TITLE_ID)"
 	"$(PKG_TOOL)" sfo_setentry "$@" VERSION --type Utf8 --maxsize 8 --value "$(VERSION)"
 
-$(PACKAGE): $(EBOOT) $(STAGE)/sce_sys/param.sfo sce_sys/icon0.png $(FONT) $(LICENSES) | check-pkg
+$(PACKAGE): $(EBOOT) $(STAGE)/sce_sys/param.sfo sce_sys/icon0.png assets/app-icon.png $(FONT) $(LICENSES) | check-pkg
 	@mkdir -p "$(STAGE)/sce_sys/about" "$(STAGE)/sce_module" "$(STAGE)/assets"
 	cp "$(EBOOT)" "$(STAGE)/eboot.bin"
 	cp sce_sys/icon0.png "$(STAGE)/sce_sys/icon0.png"
