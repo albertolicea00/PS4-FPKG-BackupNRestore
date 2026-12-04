@@ -1,0 +1,11 @@
+--- a/external/libdumper/source/lang.cpp
++++ b/external/libdumper/source/lang.cpp
+@@ -75,7 +75,7 @@
+ {
+     //mem should already be allocated as this is the last opt
+     if (dmpstropts.empty()) {
+-       int error = ini_parse("/user/app/ITEM00001/lang.ini", load_lang_dumper_ini, NULL);
++       int error = ini_parse("/app0/assets/dumper-lang.ini", load_lang_dumper_ini, NULL) /* PS4-FPKG-Backup-n-Restore: bundled strings */;
+        if (error) {
+            log_error("Bad config file (first error on line %d)!", error);
+            return false;
