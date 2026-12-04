@@ -1,67 +1,76 @@
 # Contributing
 
-Thanks for helping with PS4 FPKG Backup & Restore. The initial UI shell is in place. Operation integrations must follow the source audit and preserve the safety invariants in [the architecture](docs/ARCHITECTURE.md).
+Thanks for helping with PS4 FPKG Backup & Restore. Read the [architecture](docs/ARCHITECTURE.md) and the [upstream register](docs/UPSTREAMS.md) first.
 
 ## Principles
 
-- Search established PS4 homebrew projects before writing low-level functionality.
-- Itemzflow is the primary reference. Reuse proven behavior with small adapters and minimal patches.
-- Keep imported code close to upstream form. Do not reformat or modernize it without an integration need.
-- Preserve copyright and license notices. Record every imported component and local change in [the upstream register](docs/UPSTREAMS.md).
-- Keep the product offline and within the scope in the README.
-- Never silently overwrite or delete packages, backups, or installed games.
-- Report only progress and completion signals supplied by the underlying implementation.
+- Reuse established PS4 homebrew code before writing low-level functionality; Itemzflow is the primary source.
+- Keep vendored code in `third_party/` unchanged. When a change is unavoidable, add a `.patch` under `third_party/itemzflow/patches/` and record it in `docs/UPSTREAMS.md`.
+- Adapters in `src/` that port upstream logic carry an attribution comment naming the upstream file, function and revision.
+- Preserve the safety invariants in the architecture document: no silent overwrite or deletion, no implicit uninstall, no fabricated progress, no network access.
+- Stay within the scope in the README. Larger changes need an ADR in `docs/decisions/`.
+- Every user-facing string goes through `src/i18n.cpp` with all six languages; the build fails if one is missing.
 
-## Before proposing an implementation
+## Build environment (Windows + WSL 2)
 
-1. Read [the research report](docs/research-report.md), [architecture](docs/ARCHITECTURE.md), and [the upstream register](docs/UPSTREAMS.md).
-2. Identify the exact upstream repository, immutable commit SHA, source paths, functions, call chain, license, dependencies, and firmware requirements.
-3. Establish whether the existing implementation supports the needed local operation and whether it can report status or be cancelled safely.
-4. Explain the smallest integration change and its data-integrity behavior.
+1. Install Ubuntu on WSL 2, then the host tools:
 
-## Build environment — Windows with WSL 2
+   ```sh
+   sudo apt update
+   sudo apt install build-essential clang lld llvm curl unzip pkg-config libsdl2-dev libsdl2-ttf-dev
+   ```
 
-Build in Ubuntu under WSL 2, following the DS4Health workflow, then copy the resulting installable `.pkg` from the WSL project directory to a Windows folder for transfer to the console. This project uses the SDL2/OpenOrbis path from DS4Health for the UI and DualShock 4 backend. Itemzflow's operation sources use a separate `ORBISDEV` build setup; evaluate ABI/toolchain compatibility before integrating them.
+2. Install the OpenOrbis toolchain. Extract the release archive (this project is built with the one whose `CHANGELOG.md` lists v0.5.2) and point to it:
 
-Install WSL 2 and Ubuntu from Windows. In Ubuntu, install the host tools:
+   ```sh
+   mkdir -p ~/OpenOrbis && tar xzf toolchain-llvm-18.tar.gz -C ~/OpenOrbis
+   export OO_PS4_TOOLCHAIN=$HOME/OpenOrbis/OpenOrbis/PS4Toolchain   # add to ~/.bashrc
+   ```
+
+3. `PkgTool.Core` needs OpenSSL 1.1, which current Ubuntu no longer ships. Put `libssl.so.1.1` and `libcrypto.so.1.1` in a folder (for example `/opt/libssl1.1`, extracted from Ubuntu 20.04's `libssl1.1` package). The Makefile uses `/opt/libssl1.1` automatically, or set `LIBSSL11_DIR`.
+
+4. Build the PS4 port libraries that OpenOrbis does not include (FreeType 2.10.4, SDL2_ttf 2.0.15, SQLite 3.46.1; sources pinned by SHA-256):
+
+   ```sh
+   scripts/build-ps4-portlibs.sh            # installs to ~/ps4-portlibs (the Makefile default)
+   ```
+
+   Use another prefix with `scripts/build-ps4-portlibs.sh /path` and `make PS4_PORTLIBS=/path`.
+
+5. Build:
+
+   ```sh
+   make -j6          # dist/eboot.bin and dist/<CONTENT_ID>-v<VERSION>.pkg
+   make export       # copies the .pkg to /mnt/c/Users/<you>/Downloads/PS4-FPKG-Backup-n-Restore
+   ```
+
+   Override the export folder with `make export WINDOWS_EXPORT_DIR=/mnt/c/...`. Only the `.pkg` is installable; `eboot.bin` alone is not.
+
+`make` also builds `jb.prx` from `third_party/itemzflow/jailbreak-prx` and libdumper from `third_party/itemzflow/libdumper` with the flags described in [ADR 0001](docs/decisions/0001-upstream-integration.md).
+
+## Tests and desktop preview
 
 ```sh
-sudo apt update
-sudo apt install build-essential clang lld llvm cmake pkg-config curl git
+make test        # host unit tests, no SDL needed
+make desktop     # build/fpkg-manager
+FPKG_SIM_ROOT=$HOME/fpkg-sim ./build/fpkg-manager
 ```
 
-Install OpenOrbis v0.5.4 and set its SDK root in the Ubuntu shell:
+`FPKG_SIM_ROOT` maps console paths (`/user/app`, `/mnt/usb0`, ...) into a folder so the catalog, backup and restore flows can be exercised without a console. `FPKG_DATA_DIR` changes where `settings.ini` is written.
+
+To review layouts without a display:
 
 ```sh
-export OO_PS4_TOOLCHAIN="$HOME/OpenOrbis/PS4Toolchain"
+SDL_VIDEODRIVER=dummy FPKG_SIM_ROOT=$HOME/fpkg-sim \
+FPKG_DEMO_KEYS="Return,x,Down,x,t" FPKG_SCREENSHOT=$HOME/shots/s ./build/fpkg-manager
 ```
 
-Build the PS4 executable and package:
+Each key is played every 12 frames and a BMP is saved after each step. This hook exists only in the desktop build.
 
-```sh
-cd /path/to/PS4-FPKG-Backup-n-Restore
-make -j4
-```
+## Pull requests
 
-`make` creates `dist/eboot.bin` and the installable package under `dist/`. To export it to Windows, use the mounted Windows filesystem from WSL. Set `WIN_USER` to the Windows account name:
-
-```sh
-WIN_USER=your_windows_username
-WIN_EXPORT="/mnt/c/Users/$WIN_USER/Downloads/PS4-FPKG-Backup-n-Restore"
-mkdir -p "$WIN_EXPORT"
-cp dist/*.pkg "$WIN_EXPORT/"
-```
-
-Alternatively, from PowerShell on Windows, copy from the WSL distribution using `\\wsl.localhost\Ubuntu\home\<LinuxUser>\...`. Confirm the actual distribution and Linux username first. The `.pkg` is the installable artifact; an executable such as `eboot.bin` alone is not an installable package.
-
-The OpenOrbis SDK provides SDL2 and package tools. This app also needs the PS4 SDL2_ttf port and its FreeType libraries; set `PS4_PORTLIBS` if they are installed outside the SDK. The Makefile checks for these headers and package tools. `make desktop` requires desktop SDL2 2.0.18 or newer, SDL2_ttf, and `pkg-config`. Do not claim firmware compatibility until tested on stated PS4 firmware and GoldHEN versions.
-
-`make export` builds the installable package and copies it to `C:\Users\albertolicea00\Downloads\PS4-FPKG-Backup-n-Restore` through WSL's `/mnt/c` mount. Override the destination when needed, for example `make export WINDOWS_EXPORT_DIR=/mnt/c/Users/albertolicea00/Desktop/PS4-builds`.
-
-## Change descriptions and verification
-
-Explain user-visible behavior, platform assumptions, reused upstream code, and data-integrity implications. For operation changes, include reproduction steps and expected queued/running/completed/failed states. When build and test workflows exist, report exact commands, host/toolchain versions, and hardware used. Separate source-based findings from actual PS4 testing.
+Describe the user-visible behavior, the upstream code reused, and the data-integrity implications. For operation changes, list the queued/running/done/failed states you exercised. Separate what was tested on desktop from what was tested on a PS4, and state the firmware and GoldHEN version for console results. Run `make test` and `make` before submitting.
 
 ## Licensing
 
-The project is licensed under GPL-3.0. Contributions must be compatible with GPL-3.0. Mixed-license dependencies and assets retain their own notices and require review before redistribution. Keep upstream copyright notices, mark modified files where required, and update `docs/UPSTREAMS.md`. This guidance is not legal advice.
+The project is GPL-3.0. Contributions must be GPL-3.0-compatible. Keep upstream copyright notices, update `THIRD_PARTY_NOTICES.md` for any new component, and record imports in `docs/UPSTREAMS.md`. This guidance is not legal advice.

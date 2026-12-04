@@ -2,7 +2,9 @@
 
 **Date:** 2026-11-28
 **Audited Itemzflow revision:** `4013e1ef188672db63346fef4221b1d8f4f13f02` (2026-10-21), shallow Git checkout at `.workspace/upstream/Itemzflow-git`.
-**Phase:** The Itemzflow source audit is complete for the primary candidate. At the user's direction, the first UI/build slice is now being implemented; no PS4 package operation is connected yet.
+**Phase:** Implementation complete; console validation pending.
+
+> **Update 2026-12-03.** The findings below are unchanged, but several "open" items are now resolved: the OpenOrbis build works and produces a `.pkg`; libdumper and the jailbreak PRX compile unmodified with OpenOrbis (one string patch, see [ADR 0001](decisions/0001-upstream-integration.md)); the backup, installer, catalog, USB and dump paths are integrated through adapters that fix the defects listed here ([upstream register](UPSTREAMS.md)). The dump flow works without Itemzflow's daemon, which leaves one open risk ([ADR 0002](decisions/0002-dumping-without-daemon.md)). Sections such as "Incremental implementation status" and "WSL build/export plan" describe the state on 2026-11-28.
 
 ## Findings
 

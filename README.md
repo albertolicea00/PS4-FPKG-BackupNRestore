@@ -2,41 +2,60 @@
 
 **Backup. Restore. Install.**
 
-PS4 FPKG Backup & Restore is an offline-first PlayStation 4 homebrew utility for backing up, restoring, and installing FPKG packages on GoldHEN-enabled consoles. The original application work is a clear television interface, controller navigation, application flow, and integration of proven open-source implementations.
+An offline PlayStation 4 homebrew app for GoldHEN consoles that backs up installed FPKG games to USB, restores them, and installs PKG files. The interface is original; the console-level work reuses proven code from [Itemzflow](https://github.com/LightningMods/Itemzflow).
 
-> **Status: early implementation.** The SDL2 interface follows the supplied blue-gradient mockup, with DualShock 4 navigation, keyboard preview, and a PS4-only installed-title scan. English is the default interface language; Settings can switch to Spanish, Portuguese, French, German, or Italian for the current session. The Backup screen shows title ID, version, patch availability, and detected package type, and lets you select titles. Actual copying, dumping, restore, USB browsing, package installation, and icon rendering are still pending. The PS4 build and scan have not been validated on a console.
+> **Status: feature-complete, not yet tested on a console.** Everything below builds into an installable `.pkg` and is covered by host tests and a desktop simulation. No part has run on a PS4 yet; see the [console test plan](docs/TESTING.md) before relying on it.
 
-## Scope
+## Features
 
-- Back up installed FPKG packages to USB without modifying installed content.
-- Expose supported upstream game-dumping modes and explain that a dump is not necessarily an installable PKG.
-- Discover and restore USB backups, using package metadata and existing native installation mechanisms.
-- Browse and install individual PKG files from USB.
-- Show storage availability and truthful operation status/progress.
-- Operate fully offline, with no telemetry, online services, cover downloads, or update checks.
+- **Backup:** lists installed games (internal and extended storage) with icon, size, update, add-ons and FPKG/retail tag. Mark several with Square and copy them to USB in Itemzflow's layout (`<TitleID>/<TitleID>_base.pkg`, `_patch.pkg`, `<DLC name>.pkg`), so either app can restore them. Free space is checked first. Existing files are never overwritten, copies are written as `.part` and renamed only when complete, and a failed add-on counts as a failure.
+- **Dump:** runs Itemzflow's libdumper (All, Base, Update, Add-ons, Remaster) into `<usb>/dumps/`. A dump extracts the game's files and is **not** an installable PKG. The game has to be running; the app starts it and you come back with the PS button ([why](docs/decisions/0002-dumping-without-daemon.md)).
+- **Restore:** finds backups on USB from this app or Itemzflow, groups packages by the Title ID in their headers, and installs the base game, the newest update and the add-ons in that order with one action.
+- **Install PKG:** browse USB folders, see each package's metadata, and install one or a queue.
+- **Honest progress:** queued, in progress, done, skipped and failed per item; bytes, speed and time left only from measured values; nothing is reported installed until the PS4 installer finishes.
+- **Safe by default:** one operation at a time; cancel only where safe; never uninstalls games; USB removal and full disks are reported clearly; a local log in `/data/PS4-FPKG-Backup-n-Restore/app.log`.
+- **Offline:** no accounts, network requests, telemetry, covers or update checks.
+- Six interface languages (English default, Spanish, Portuguese, French, German, Italian). Settings persist and follow the console's Cross/Circle assignment by default.
 
-Dashboard replacement, FTP/NFS, remote launching, music, themes, trainers, cheats, save/trophy management, firmware management, and new dumping or installation engines are out of scope.
+## Controls
 
-## Project documentation
+| Button | Action |
+| --- | --- |
+| D-pad / left stick | Move (Left/Right jump a page in lists) |
+| Cross (or Circle, per system setting) | Select, start, confirm |
+| Circle | Back / cancel |
+| Square | Mark or unmark |
+| Triangle | Options for the focused item, including Cancel during an operation |
+| L1 / R1 | Switch section |
 
-- [Research report and architecture proposal](docs/research-report.md)
-- [Application architecture](docs/ARCHITECTURE.md)
-- [Contributing, build environment, and WSL export workflow](CONTRIBUTING.md)
-- [Upstream and third-party license register](docs/UPSTREAMS.md)
-- [Research and implementation roadmap](docs/ROADMAP.md)
+On desktop: arrows/WASD, Enter, Escape, X (mark), T (options), F1 (guide), Tab (next section), Q (quit).
+
+## Build
+
+From Ubuntu on WSL 2 (full steps in [CONTRIBUTING.md](CONTRIBUTING.md)):
+
+```sh
+export OO_PS4_TOOLCHAIN=$HOME/OpenOrbis/PS4Toolchain
+scripts/build-ps4-portlibs.sh            # once: FreeType, SDL2_ttf, SQLite for PS4
+make -j6                                 # dist/IV0000-FPKG00001_00-FPKGBACKUP000000-v01.00.pkg
+make export                              # copy it to the Windows Downloads folder
+make test                                # host unit tests
+make desktop                             # desktop preview
+```
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md): modules, data flow, safety invariants
+- [Testing](docs/TESTING.md): automated tests and the console checklist
 - [Architecture decisions](docs/decisions/README.md)
-- [GNU GPL v3 license](LICENSE)
+- [Upstream register](docs/UPSTREAMS.md): every reused file and change
+- [Roadmap](docs/ROADMAP.md)
+- [Research report](docs/research-report.md)
+- [Contributing and build environment](CONTRIBUTING.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-The Itemzflow source checkout used for this audit is a shallow clone under `.workspace/upstream/Itemzflow-git` at commit `4013e1ef188672db63346fef4221b1d8f4f13f02`. `.workspace/` is intentionally local and ignored by Git; see the upstream register for reuse records.
+## License
 
-## Build and preview
+GPL-3.0 ([LICENSE](LICENSE)), the same as Itemzflow, whose libdumper and jailbreak PRX are included. Bundled components keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-From WSL 2 / Ubuntu, configure `OO_PS4_TOOLCHAIN` as described in [Contributing](CONTRIBUTING.md), then run `make -j4`. The installable package is written to `dist/`. Run `make export` to copy it to the Windows Downloads folder; override `WINDOWS_EXPORT_DIR` to choose another Windows-mounted destination. Run `make desktop` for the SDL preview; use D-pad or WASD/arrows, Enter to select, Escape to go back, X to toggle, T/F1 for help, and Tab to switch sections.
-
-## Upstream references
-
-- [Itemzflow](https://github.com/LightningMods/Itemzflow) — primary source to audit for game discovery, backup, dumping, storage, and PS4 interactions.
-- [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) — build environment candidate.
-- [PS4 Remote Package Installer](https://github.com/flatz/ps4_remote_pkg_installer) — installation research candidate; local USB and offline support are not yet established.
-
-The project is independent and is not affiliated with or endorsed by Sony Interactive Entertainment. Use only with content and devices you are authorized to manage.
+This project is independent and is not affiliated with or endorsed by Sony Interactive Entertainment. Use it only with content and devices you are authorized to manage.
