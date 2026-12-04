@@ -3,53 +3,62 @@
 #include "app.h"
 #include "catalog.h"
 #include "log.h"
+#include "operations.h"
 #include "pad.h"
+#include "platform.h"
+#include "settings.h"
+#include "storage.h"
 #include "ui.h"
 
 #include <SDL.h>
 #include <SDL_ttf.h>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
 
 namespace {
 constexpr int CanvasWidth = 1920;
 constexpr int CanvasHeight = 1080;
 constexpr int StickDeadZone = 176;
+constexpr Uint32 UsbPollMs = 1500;
 
-void dispatchButton(AppState& app, const PadState& pad, Button button) {
+void dispatchButton(AppState& app, Coordinator& ops, Button button) {
     if (button == Cross) {
-        dispatch(app, app.crossConfirms ? Action::Confirm : Action::Back);
+        dispatch(app, ops, app.crossConfirms ? Action::Confirm : Action::Back);
         return;
     }
     if (button == Circle) {
-        dispatch(app, app.crossConfirms ? Action::Back : Action::Confirm);
+        dispatch(app, ops, app.crossConfirms ? Action::Back : Action::Confirm);
         return;
     }
     switch (button) {
-        case Up: dispatch(app, Action::Up); break;
-        case Down: dispatch(app, Action::Down); break;
-        case Left: dispatch(app, Action::Left); break;
-        case Right: dispatch(app, Action::Right); break;
-        case Square: dispatch(app, Action::Toggle); break;
-        case Triangle: dispatch(app, Action::Help); break;
-        case L1: dispatch(app, Action::PreviousSection); break;
-        case R1: dispatch(app, Action::NextSection); break;
+        case Up: dispatch(app, ops, Action::Up); break;
+        case Down: dispatch(app, ops, Action::Down); break;
+        case Left: dispatch(app, ops, Action::Left); break;
+        case Right: dispatch(app, ops, Action::Right); break;
+        case Square: dispatch(app, ops, Action::Toggle); break;
+        case Triangle: dispatch(app, ops, Action::Options); break;
+        case L1: dispatch(app, ops, Action::PreviousSection); break;
+        case R1: dispatch(app, ops, Action::NextSection); break;
         default: break;
     }
-    (void)pad;
 }
 
-void dispatchKey(AppState& app, SDL_Keycode key) {
+void dispatchKey(AppState& app, Coordinator& ops, SDL_Keycode key) {
     switch (key) {
-        case SDLK_UP: case SDLK_w: dispatch(app, Action::Up); break;
-        case SDLK_DOWN: case SDLK_s: dispatch(app, Action::Down); break;
-        case SDLK_LEFT: case SDLK_a: dispatch(app, Action::Left); break;
-        case SDLK_RIGHT: case SDLK_d: dispatch(app, Action::Right); break;
-        case SDLK_RETURN: case SDLK_SPACE: dispatch(app, Action::Confirm); break;
-        case SDLK_ESCAPE: case SDLK_BACKSPACE: dispatch(app, Action::Back); break;
-        case SDLK_x: dispatch(app, Action::Toggle); break;
-        case SDLK_t: case SDLK_F1: dispatch(app, Action::Help); break;
-        case SDLK_TAB: dispatch(app, Action::NextSection); break;
-        case SDLK_q: dispatch(app, Action::Quit); break;
+        case SDLK_UP: case SDLK_w: dispatch(app, ops, Action::Up); break;
+        case SDLK_DOWN: case SDLK_s: dispatch(app, ops, Action::Down); break;
+        case SDLK_LEFT: case SDLK_a: dispatch(app, ops, Action::Left); break;
+        case SDLK_RIGHT: case SDLK_d: dispatch(app, ops, Action::Right); break;
+        case SDLK_RETURN: case SDLK_SPACE: dispatch(app, ops, Action::Confirm); break;
+        case SDLK_ESCAPE: case SDLK_BACKSPACE: dispatch(app, ops, Action::Back); break;
+        case SDLK_x: dispatch(app, ops, Action::Toggle); break;
+        case SDLK_t: dispatch(app, ops, Action::Options); break;
+        case SDLK_F1: dispatch(app, ops, Action::Help); break;
+        case SDLK_TAB: dispatch(app, ops, Action::NextSection); break;
+        case SDLK_q: dispatch(app, ops, Action::Quit); break;
         default: break;
     }
 }
@@ -67,12 +76,10 @@ bool initializeUi(SDL_Window*& window, SDL_Renderer*& renderer, Ui& ui) {
     }
     constexpr const char* fontPath = "/app0/assets/font.ttf";
 #else
-    window = SDL_CreateWindow("PS4 FPKG Backup & Restore",
-                              SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    window = SDL_CreateWindow("PS4 FPKG Backup & Restore", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                               1280, 720, SDL_WINDOW_RESIZABLE);
     if (window) {
-        renderer = SDL_CreateRenderer(window, -1,
-                                      SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+        renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
         if (!renderer) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
     }
     constexpr const char* fontPath = "assets/font.ttf";
@@ -88,31 +95,79 @@ bool initializeUi(SDL_Window*& window, SDL_Renderer*& renderer, Ui& ui) {
     return true;
 }
 
-void processPad(AppState& app, const PadState& current, std::uint32_t& previous,
+void processPad(AppState& app, Coordinator& ops, const PadState& current, std::uint32_t& previous,
                 Uint32 now, Uint32& nextStickRepeat) {
     const std::uint32_t pressed = current.buttons & ~previous;
-    for (int i = 0; i < ButtonCount; ++i) {
-        if (pressed & (1u << i)) dispatchButton(app, current, static_cast<Button>(i));
-    }
+    for (int i = 0; i < ButtonCount; ++i)
+        if (pressed & (1u << i)) dispatchButton(app, ops, static_cast<Button>(i));
     previous = current.buttons;
 
     if (SDL_TICKS_PASSED(now, nextStickRepeat)) {
         const int x = current.sticks[0].x;
         const int y = current.sticks[0].y;
-        if (x < 255 - StickDeadZone) {
-            dispatch(app, Action::Left);
-            nextStickRepeat = now + 180;
-        } else if (x > StickDeadZone) {
-            dispatch(app, Action::Right);
-            nextStickRepeat = now + 180;
-        } else if (y < 255 - StickDeadZone) {
-            dispatch(app, Action::Up);
-            nextStickRepeat = now + 180;
-        } else if (y > StickDeadZone) {
-            dispatch(app, Action::Down);
+        Action action = Action::Quit;
+        if (x < 255 - StickDeadZone) action = Action::Left;
+        else if (x > StickDeadZone) action = Action::Right;
+        else if (y < 255 - StickDeadZone) action = Action::Up;
+        else if (y > StickDeadZone) action = Action::Down;
+        if (action != Action::Quit) {
+            dispatch(app, ops, action);
             nextStickRepeat = now + 180;
         }
     }
+}
+
+#ifndef PS4_BUILD
+// Development aid for the desktop build only: FPKG_DEMO_KEYS is a comma list of
+// key names played one every few frames; FPKG_SCREENSHOT=<prefix> saves a BMP
+// after each step (prefix-00.bmp, ...). Used to review layouts without a console.
+struct DemoScript {
+    std::vector<std::string> keys;
+    std::string screenshot;
+    std::size_t step = 0;
+    int frames = 0;
+
+    void load() {
+        const char* keyList = std::getenv("FPKG_DEMO_KEYS");
+        const char* prefix = std::getenv("FPKG_SCREENSHOT");
+        if (prefix) screenshot = prefix;
+        if (!keyList) return;
+        std::string current;
+        for (const char* p = keyList;; ++p) {
+            if (*p == ',' || *p == '\0') {
+                if (!current.empty()) keys.push_back(current);
+                current.clear();
+                if (*p == '\0') break;
+            } else {
+                current.push_back(*p);
+            }
+        }
+    }
+    bool active() const { return !keys.empty() || !screenshot.empty(); }
+};
+
+void saveScreenshot(SDL_Renderer* renderer, const std::string& path) {
+    int width = 0, height = 0;
+    SDL_GetRendererOutputSize(renderer, &width, &height);
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) return;
+    if (SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, surface->pixels, surface->pitch) == 0)
+        SDL_SaveBMP(surface, path.c_str());
+    SDL_FreeSurface(surface);
+}
+#endif
+
+// Reacts to an operation that just finished: data on disk changed.
+void afterOperation(AppState& app) {
+    if (app.op.serial == app.handledSerial) return;
+    app.handledSerial = app.op.serial;
+    refreshStorage(app);
+    if (app.op.kind == OpKind::Backup || app.op.kind == OpKind::Dump) app.restoreScanned = false;
+    if (app.op.kind == OpKind::Install || app.op.kind == OpKind::Restore) {
+        app.catalog = scanInstalledGames();
+        if (app.focus >= static_cast<int>(app.catalog.games.size())) app.focus = 0;
+    }
+    if (app.page == Page::Restore && !app.restoreScanned) rescanRestore(app);
 }
 
 int run() {
@@ -131,7 +186,6 @@ int run() {
         SDL_Quit();
         return 1;
     }
-
     SDL_ShowCursor(SDL_DISABLE);
     SDL_GameControllerEventState(SDL_ENABLE);
 
@@ -147,11 +201,30 @@ int run() {
             if (window) SDL_DestroyWindow(window);
         } else {
             Pad pad;
+            Coordinator ops;
             AppState app;
+            app.settings = loadSettings();
+            app.systemConfirm = platform::systemConfirmButton();
+            applySettings(app);
+            app.consoleAccess = platform::init(app.consoleAccessError);
+            if (!app.consoleAccess) appLog("console access: %s", app.consoleAccessError.c_str());
+
+            // Show one frame before the (possibly slow) first scan.
+            ui.render(app);
+            SDL_RenderPresent(renderer);
+#ifdef PS4_BUILD
+            SDL_UpdateWindowSurface(window);
+#endif
+            app.storage = scanStorage();
             app.catalog = scanInstalledGames();
-            appLog("catalog scan: %s; titles=%zu", app.catalog.status.c_str(), app.catalog.games.size());
+
             std::uint32_t previousButtons = 0;
+#ifndef PS4_BUILD
+            DemoScript demo;
+            demo.load();
+#endif
             Uint32 nextStickRepeat = 0;
+            Uint32 nextUsbPoll = SDL_GetTicks() + UsbPollMs;
             while (app.running) {
                 SDL_Event event;
                 while (SDL_PollEvent(&event)) {
@@ -160,16 +233,50 @@ int run() {
                         app.running = false;
 #endif
                     } else if (event.type == SDL_KEYDOWN && !event.key.repeat) {
-                        dispatchKey(app, event.key.keysym.sym);
+                        dispatchKey(app, ops, event.key.keysym.sym);
                     }
                 }
 
                 const Uint32 now = SDL_GetTicks();
+                app.op = ops.snapshot();
                 const PadState controller = pad.read(now);
                 app.controllerConnected = controller.connected;
-                processPad(app, controller, previousButtons, now, nextStickRepeat);
+                processPad(app, ops, controller, previousButtons, now, nextStickRepeat);
+                app.op = ops.snapshot();
+                if (app.op.finished) afterOperation(app);
+
+                if (SDL_TICKS_PASSED(now, nextUsbPoll)) {
+                    nextUsbPoll = now + UsbPollMs;
+                    if (usbMountMask() != app.storage.mountMask) {
+                        appLog("usb change detected");
+                        refreshStorage(app);
+                        app.restoreScanned = false;
+                        if (app.page == Page::Restore && !app.op.active) rescanRestore(app);
+                    }
+                }
+                if (app.settingsDirty) {
+                    app.settingsDirty = false;
+                    saveSettings(app.settings);
+                }
 
                 ui.render(app);
+#ifndef PS4_BUILD
+                if (demo.active() && ++demo.frames % 12 == 0) {
+                    if (!demo.screenshot.empty()) {
+                        char suffix[16];
+                        std::snprintf(suffix, sizeof(suffix), "-%02zu.bmp", demo.step);
+                        saveScreenshot(renderer, demo.screenshot + suffix);
+                    }
+                    if (demo.step < demo.keys.size()) {
+                        const std::string& key = demo.keys[demo.step];
+                        const SDL_Keycode code = key.size() == 1 ? static_cast<SDL_Keycode>(key[0]) : SDL_GetKeyFromName(key.c_str());
+                        dispatchKey(app, ops, code);
+                        ++demo.step;
+                    } else {
+                        app.running = false;
+                    }
+                }
+#endif
                 SDL_RenderPresent(renderer);
 #ifdef PS4_BUILD
                 if (SDL_UpdateWindowSurface(window) < 0) {
@@ -197,6 +304,7 @@ int main(int, char**) {
     appLogOpen();
     appLog("startup");
     const int result = run();
+    platform::shutdown();
     appLog("shutdown; result=%d", result);
     appLogClose();
     return result;
