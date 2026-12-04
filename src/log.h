@@ -2,12 +2,17 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <mutex>
+#include <sys/stat.h>
 
 inline FILE* appLogFile = nullptr;
+// The operation worker thread logs too.
+inline std::mutex appLogMutex;
 
 inline void appLogOpen() {
 #ifdef PS4_BUILD
-    appLogFile = std::fopen("/data/PS4-FPKG-Backup-n-Restore.log", "ab");
+    mkdir("/data/PS4-FPKG-Backup-n-Restore", 0777);
+    appLogFile = std::fopen("/data/PS4-FPKG-Backup-n-Restore/app.log", "ab");
 #else
     appLogFile = std::fopen("fpkg-manager.log", "ab");
 #endif
@@ -25,6 +30,7 @@ inline void appLogClose() {
 }
 
 inline void appLog(const char* format, ...) {
+    std::lock_guard<std::mutex> lock(appLogMutex);
     va_list args;
     va_start(args, format);
     std::va_list fileArgs;
