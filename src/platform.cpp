@@ -3,10 +3,15 @@
 #include "fs.h"
 #include "log.h"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
+#include <signal.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #ifdef PS4_BUILD
 #include <orbis/AppInstUtil.h>
@@ -40,6 +45,36 @@ bool ensureAppInst() {
 #endif
 }
 
+#ifdef PS4_BUILD
+namespace {
+std::atomic<bool> exiting{false};
+
+// A jailbroken process must restore its original credentials before it ends;
+// otherwise the kernel hangs tearing it down and the console has to be forced
+// off. Itemzflow does the same in sig_handler.cpp (SIG_Handler → Exit_Success):
+// rejail, then leave through sceSystemServiceLoadExec("exit").
+// Only async-signal-safe work here: no logging (the log mutex may be held).
+void exitSignal(int) {
+    if (exiting.exchange(true)) return;
+    if (jailbreakActive && rejailFunction) rejailFunction();
+    jailbreakActive = false;
+    sceSystemServiceLoadExec("exit", nullptr);
+    _exit(0);
+}
+
+void installExitHandlers() {
+    struct sigaction action{};
+    action.sa_handler = exitSignal;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = 0;
+    // Close requests from the system and fatal faults. SIGSTOP/SIGCONT are the
+    // suspend/resume notifications and must keep their default behavior.
+    const int signals[] = {SIGQUIT, SIGTERM, SIGINT, SIGHUP, SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGSYS};
+    for (const int signal : signals) sigaction(signal, &action, nullptr);
+}
+}
+#endif
+
 bool init(std::string& error) {
 #ifdef PS4_BUILD
     // Same mechanism as Itemzflow main.cpp: load jb.prx and call jailbreak_me().
@@ -64,7 +99,8 @@ bool init(std::string& error) {
         return false;
     }
     jailbreakActive = true;
-    appLog("jailbreak active");
+    installExitHandlers();
+    appLog("jailbreak active; exit handlers installed (rejail=%s)", rejailFunction ? "yes" : "no");
     return true;
 #else
     (void)error;
@@ -160,36 +196,81 @@ int systemConfirmButton() {
 #endif
 }
 
-std::vector<DlcRecord> dlcRecords(const std::string& titleId) {
-    std::vector<DlcRecord> records;
+namespace {
+std::mutex dlcMutex;
+std::map<std::string, std::vector<DlcRecord>> dlcByTitle;
+
 #ifdef PS4_BUILD
-    // Same query as Itemzflow libdumper common.cpp query_dlc_database, but opened
-    // read-only and with a bound parameter instead of string concatenation.
-    sqlite3* db = nullptr;
-    if (sqlite3_open_v2("/system_data/priv/mms/addcont.db", &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) {
-        appLog("addcont.db unavailable: %s", db ? sqlite3_errmsg(db) : "open failed");
-        if (db) sqlite3_close(db);
-        return records;
-    }
-    sqlite3_stmt* statement = nullptr;
-    if (sqlite3_prepare_v2(db, "SELECT dir_name, title, content_id FROM addcont WHERE title_id=?1;",
-                           -1, &statement, nullptr) == SQLITE_OK) {
-        sqlite3_bind_text(statement, 1, titleId.c_str(), -1, SQLITE_TRANSIENT);
-        while (sqlite3_step(statement) == SQLITE_ROW) {
-            const auto* dir = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0));
-            const auto* title = reinterpret_cast<const char*>(sqlite3_column_text(statement, 1));
-            const auto* content = reinterpret_cast<const char*>(sqlite3_column_text(statement, 2));
-            if (dir && title && content) records.push_back({dir, title, content});
+// Same table and columns as Itemzflow libdumper common.cpp query_dlc_database.
+// Tried from least to most invasive: an immutable read-only open with no file
+// locking, a plain read-only open, then Itemzflow's own read-write open. Only a
+// SELECT is ever run.
+bool readAddonDatabase(std::map<std::string, std::vector<DlcRecord>>& out) {
+    struct Attempt {
+        const char* name;
+        const char* path;
+        int flags;
+        const char* vfs;
+    };
+    const Attempt attempts[] = {
+        {"immutable", "file:/system_data/priv/mms/addcont.db?immutable=1", SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, "unix-none"},
+        {"read-only", "/system_data/priv/mms/addcont.db", SQLITE_OPEN_READONLY, "unix-none"},
+        {"itemzflow", "/system_data/priv/mms/addcont.db", SQLITE_OPEN_READWRITE, nullptr},
+    };
+    for (const auto& attempt : attempts) {
+        sqlite3* db = nullptr;
+        int result = sqlite3_open_v2(attempt.path, &db, attempt.flags, attempt.vfs);
+        sqlite3_stmt* statement = nullptr;
+        if (result == SQLITE_OK)
+            result = sqlite3_prepare_v2(db, "SELECT title_id, dir_name, title, content_id FROM addcont;", -1, &statement, nullptr);
+        if (result != SQLITE_OK) {
+            appLog("addcont.db %s open failed: %s (code %d, errno %d)", attempt.name, db ? sqlite3_errmsg(db) : "no handle",
+                   db ? sqlite3_extended_errcode(db) : result, db ? sqlite3_system_errno(db) : 0);
+            if (statement) sqlite3_finalize(statement);
+            if (db) sqlite3_close(db);
+            continue;
         }
+        std::size_t rows = 0;
+        while ((result = sqlite3_step(statement)) == SQLITE_ROW) {
+            const auto* title = reinterpret_cast<const char*>(sqlite3_column_text(statement, 0));
+            const auto* dir = reinterpret_cast<const char*>(sqlite3_column_text(statement, 1));
+            const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(statement, 2));
+            const auto* content = reinterpret_cast<const char*>(sqlite3_column_text(statement, 3));
+            if (title && dir && name && content) {
+                out[title].push_back({dir, name, content});
+                ++rows;
+            }
+        }
+        const bool finished = result == SQLITE_DONE;
+        if (!finished)
+            appLog("addcont.db %s read stopped: %s (code %d, errno %d)", attempt.name, sqlite3_errmsg(db),
+                   sqlite3_extended_errcode(db), sqlite3_system_errno(db));
         sqlite3_finalize(statement);
-    } else {
-        appLog("addcont.db query failed: %s", sqlite3_errmsg(db));
+        sqlite3_close(db);
+        if (finished) {
+            appLog("addcont.db read with %s open: %zu add-ons", attempt.name, rows);
+            return true;
+        }
+        out.clear();
     }
-    sqlite3_close(db);
-#else
-    (void)titleId;
+    return false;
+}
 #endif
-    return records;
+}
+
+void loadDlcDatabase() {
+    std::map<std::string, std::vector<DlcRecord>> records;
+#ifdef PS4_BUILD
+    if (!readAddonDatabase(records)) appLog("addcont.db unavailable; add-ons found by folder scan only");
+#endif
+    std::lock_guard<std::mutex> lock(dlcMutex);
+    dlcByTitle = std::move(records);
+}
+
+std::vector<DlcRecord> dlcRecords(const std::string& titleId) {
+    std::lock_guard<std::mutex> lock(dlcMutex);
+    const auto found = dlcByTitle.find(titleId);
+    return found == dlcByTitle.end() ? std::vector<DlcRecord>{} : found->second;
 }
 
 unsigned int launchTitle(const std::string& titleId) {

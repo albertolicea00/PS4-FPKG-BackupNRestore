@@ -93,7 +93,7 @@ fetch "$SQLITE_URL" "$SQLITE_SHA" sqlite.zip
 rm -rf "$SRC/sqlite-amalgamation-$SQLITE_VER"; unzip -q -o "$SRC/sqlite.zip" -d "$SRC"
 SQ="$SRC/sqlite-amalgamation-$SQLITE_VER"
 compile_lib sqlite "$PREFIX/lib/libsqlite3.a" "$SQ" \
-  "-DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_WAL -DSQLITE_DEFAULT_MEMSTATUS=0 -DHAVE_USLEEP=1" sqlite3.c
+  "-DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 -DHAVE_USLEEP=1" sqlite3.c
 cp "$SQ/sqlite3.h" "$PREFIX/include/sqlite3.h"
 
 printf 'PS4 port libraries installed in %s\n' "$PREFIX"

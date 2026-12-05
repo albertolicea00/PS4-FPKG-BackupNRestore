@@ -134,6 +134,7 @@ std::uint64_t GameEntry::totalSize() const {
 
 CatalogSnapshot scanInstalledGames() {
     CatalogSnapshot snapshot;
+    platform::loadDlcDatabase();
     for (const char* rootValue : AppRoots) {
         const std::string root = platform::path(rootValue);
         std::vector<fs::DirEntry> entries;
@@ -151,6 +152,10 @@ CatalogSnapshot scanInstalledGames() {
     std::sort(snapshot.games.begin(), snapshot.games.end(),
         [](const GameEntry& left, const GameEntry& right) { return fs::lower(left.name) < fs::lower(right.name); });
     snapshot.status = snapshot.accessible ? "Installed-title scan complete" : "Unable to access installed-title paths";
+    for (const auto& game : snapshot.games)
+        appLog("catalog: %s base=%llu patch=%llu dlc=%zu fpkg=%d", game.titleId.c_str(),
+               static_cast<unsigned long long>(game.baseSize), static_cast<unsigned long long>(game.patchSize),
+               game.dlc.size(), game.fpkgKnown ? (game.fpkg ? 1 : 0) : -1);
     appLog("catalog: %zu titles, accessible=%d", snapshot.games.size(), snapshot.accessible ? 1 : 0);
     return snapshot;
 }

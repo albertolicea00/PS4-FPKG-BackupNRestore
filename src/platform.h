@@ -31,7 +31,9 @@ struct DlcRecord {
     std::string title;       // display name from the system database
     std::string contentId;
 };
-// Reads the system add-on database read-only. Empty when unavailable.
+// Reads the system add-on database once (see platform.cpp for the open strategy).
+void loadDlcDatabase();
+// Records loaded by loadDlcDatabase() for one title. Empty when unavailable.
 std::vector<DlcRecord> dlcRecords(const std::string& titleId);
 
 // Starts an installed title through the launcher service. Returns 0 on success
