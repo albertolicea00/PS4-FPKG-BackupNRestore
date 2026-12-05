@@ -1,6 +1,7 @@
 #include "pkgmeta.h"
 
 #include "fs.h"
+#include "log.h"
 #include "sfo.h"
 
 #include <cstdio>
@@ -116,10 +117,12 @@ bool readPkgInfo(const std::string& path, PkgInfo& out, std::string& error) {
     else if (out.category == "ac") out.kind = PkgKind::AddOn;
     else out.kind = PkgKind::Other;
 
-    if (out.packageSize != 0 && out.fileSize < out.packageSize) {
-        error = "PKG is incomplete: file is smaller than its header declares";
-        return false;
-    }
+    // The 0x430 field (Itemzflow's pkg_header.package_size) is not a reliable
+    // total size on real packages, so it is only logged; the native installer
+    // validates the package itself.
+    if (out.packageSize != 0 && out.fileSize < out.packageSize)
+        appLog("pkg %s: header field 0x430=%llu, file=%llu (informational)", path.c_str(),
+               static_cast<unsigned long long>(out.packageSize), static_cast<unsigned long long>(out.fileSize));
     if (out.titleId.empty()) {
         error = "PKG has no readable Title ID";
         return false;

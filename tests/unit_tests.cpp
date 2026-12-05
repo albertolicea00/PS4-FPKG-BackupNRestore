@@ -142,6 +142,16 @@ void testPkgMeta(const std::string& root) {
     CHECK(readPkgInfo(root + "/retail.pkg", info, error));
     CHECK(!info.fpkg);
 
+    // Regression: real packages carry values at 0x430 larger than the file; they must still be accepted.
+    {
+        std::FILE* file = std::fopen(path.c_str(), "r+b");
+        std::fseek(file, 0x430, SEEK_SET);
+        const unsigned char huge[8] = {0, 0, 0, 0x10, 0, 0, 0, 0};
+        std::fwrite(huge, 1, sizeof(huge), file);
+        std::fclose(file);
+        CHECK(readPkgInfo(path, info, error));
+    }
+
     writeFile(root + "/notpkg.pkg", std::string(0x3000, 'x'));
     CHECK(!readPkgInfo(root + "/notpkg.pkg", info, error));
     writeFile(root + "/short.pkg", "\x7F" "CNT");

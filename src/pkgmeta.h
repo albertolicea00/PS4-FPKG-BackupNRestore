@@ -18,7 +18,7 @@ struct PkgInfo {
     std::string version;    // VERSION
     std::uint32_t contentType = 0;
     std::uint32_t contentFlags = 0;
-    std::uint64_t packageSize = 0; // declared in the header
+    std::uint64_t packageSize = 0; // header field 0x430; informational only
     std::uint64_t fileSize = 0;    // on disk
     bool fpkg = false;
     bool hasSfo = false;
