@@ -68,12 +68,59 @@ bool makeDirectories(const std::string& path) {
     return errno == EEXIST && isDirectory(path);
 }
 
+#ifdef PS4_BUILD
+namespace {
+// struct statfs as the PS4 (FreeBSD 9) kernel fills it. OpenOrbis' musl
+// statvfs() expects a different layout and returns zeros on the console.
+struct KernelStatfs {
+    std::uint32_t version;
+    std::uint32_t type;
+    std::uint64_t flags;
+    std::uint64_t bsize;
+    std::uint64_t iosize;
+    std::uint64_t blocks;
+    std::uint64_t bfree;
+    std::int64_t bavail;
+    std::uint64_t files;
+    std::int64_t ffree;
+    std::uint64_t syncwrites;
+    std::uint64_t asyncwrites;
+    std::uint64_t syncreads;
+    std::uint64_t asyncreads;
+    std::uint64_t spare[10];
+    std::uint32_t namemax;
+    std::uint32_t owner;
+    std::int32_t fsid[2];
+    char charspare[80];
+    char fstypename[16];
+    char mntfromname[88];
+    char mntonname[88];
+};
+static_assert(sizeof(KernelStatfs) == 472, "FreeBSD 9 struct statfs layout");
+}
+extern "C" int _fstatfs(int fd, KernelStatfs* buffer); // libkernel
+#endif
+
 Capacity capacity(const std::string& path) {
     Capacity result;
+#ifdef PS4_BUILD
+    const int fd = open(path.c_str(), O_RDONLY);
+    if (fd >= 0) {
+        KernelStatfs info{};
+        const int status = _fstatfs(fd, &info);
+        close(fd);
+        if (status == 0 && info.bsize > 0 && info.blocks > 0) {
+            result.known = true;
+            result.freeBytes = info.bavail > 0 ? static_cast<std::uint64_t>(info.bavail) * info.bsize : 0;
+            result.totalBytes = info.blocks * info.bsize;
+            return result;
+        }
+    }
+#endif
     struct statvfs info{};
     if (statvfs(path.c_str(), &info) != 0) return result;
     const std::uint64_t unit = info.f_frsize ? info.f_frsize : info.f_bsize;
-    if (unit == 0) return result;
+    if (unit == 0 || info.f_blocks == 0) return result;
     result.known = true;
     result.freeBytes = static_cast<std::uint64_t>(info.f_bavail) * unit;
     result.totalBytes = static_cast<std::uint64_t>(info.f_blocks) * unit;
