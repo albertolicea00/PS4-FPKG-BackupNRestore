@@ -91,6 +91,7 @@ struct AppState {
     std::string consoleAccessError;
 
     CatalogSnapshot catalog;
+    bool catalogLoading = false;  // first scan runs off the main thread
     StorageSnapshot storage;
     RestoreScan restore;
     bool restoreScanned = false;
@@ -100,6 +101,7 @@ struct AppState {
     Menu menu;
     Dialog dialog;
     OpSnapshot op;
+    bool redraw = true;  // set by anything that changes what is on screen
     std::uint64_t handledSerial = 0;
 };
 
@@ -107,6 +109,8 @@ void dispatch(AppState& state, Coordinator& coordinator, Action action);
 // Applies settings that affect input, after loading or changing them.
 void applySettings(AppState& state);
 void refreshStorage(AppState& state);
+// Installs a new USB inventory and fixes up anything that pointed at a removed device.
+void applyStorage(AppState& state, StorageSnapshot storage);
 void refreshBrowser(AppState& state);
 void rescanRestore(AppState& state);
 const PkgMetaCache& browserMeta(AppState& state, const std::string& path);

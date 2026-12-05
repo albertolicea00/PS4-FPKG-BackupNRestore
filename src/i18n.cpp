@@ -47,7 +47,8 @@ constexpr Entry Entries[] = {
 
     // Backup page
     {TextId::BackupNoTitles, {"No installed titles were found.", "No se encontraron juegos instalados.", "Nenhum jogo instalado foi encontrado.", "Aucun jeu installé trouvé.", "Keine installierten Spiele gefunden.", "Nessun gioco installato trovato."}},
-    {TextId::BackupInstalledTitles, {"Installed games", "Juegos instalados", "Jogos instalados", "Jeux installés", "Installierte Spiele", "Giochi installati"}},
+    {TextId::ScanningGames, {"Looking for installed games…", "Buscando juegos instalados…", "Procurando jogos instalados…", "Recherche des jeux installés…", "Installierte Spiele werden gesucht…", "Ricerca dei giochi installati…"}},
+    {TextId::BackupInstalledTitles,{"Installed games", "Juegos instalados", "Jogos instalados", "Jeux installés", "Installierte Spiele", "Giochi installati"}},
     {TextId::CatalogScanComplete, {"Installed-title scan complete", "Búsqueda de juegos completada", "Busca de jogos concluída", "Recherche des jeux terminée", "Suche nach Spielen abgeschlossen", "Ricerca giochi completata"}},
     {TextId::CatalogAccessFail, {"Unable to read the installed-game folders", "No se pudo leer las carpetas de juegos", "Não foi possível ler as pastas de jogos", "Impossible de lire les dossiers des jeux", "Spieleordner können nicht gelesen werden", "Impossibile leggere le cartelle dei giochi"}},
     {TextId::JailbreakFailed, {"Console access unavailable: {0}", "Acceso a la consola no disponible: {0}", "Acesso ao console indisponível: {0}", "Accès à la console indisponible : {0}", "Konsolenzugriff nicht verfügbar: {0}", "Accesso alla console non disponibile: {0}"}},

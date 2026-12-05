@@ -12,17 +12,18 @@
 
 #include <SDL.h>
 #include <SDL_ttf.h>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <future>
 #include <vector>
 
 namespace {
 constexpr int CanvasWidth = 1920;
 constexpr int CanvasHeight = 1080;
 constexpr int StickDeadZone = 176;
-constexpr Uint32 UsbPollMs = 1500;
 
 void dispatchButton(AppState& app, Coordinator& ops, Button button) {
     if (button == Cross) {
@@ -209,14 +210,11 @@ int run() {
             app.consoleAccess = platform::init(app.consoleAccessError);
             if (!app.consoleAccess) appLog("console access: %s", app.consoleAccessError.c_str());
 
-            // Show one frame before the (possibly slow) first scan.
-            ui.render(app);
-            SDL_RenderPresent(renderer);
-#ifdef PS4_BUILD
-            SDL_UpdateWindowSurface(window);
-#endif
             app.storage = scanStorage();
-            app.catalog = scanInstalledGames();
+            // The installed-game scan reads every package header and the add-on
+            // database; run it in the background so input works immediately.
+            app.catalogLoading = true;
+            std::future<CatalogSnapshot> catalogScan = std::async(std::launch::async, scanInstalledGames);
 
             std::uint32_t previousButtons = 0;
 #ifndef PS4_BUILD
@@ -224,7 +222,10 @@ int run() {
             demo.load();
 #endif
             Uint32 nextStickRepeat = 0;
-            Uint32 nextUsbPoll = SDL_GetTicks() + UsbPollMs;
+            Uint32 nextProgressRedraw = 0;
+            Uint32 nextHeartbeat = 0;
+            StorageWatcher watcher;
+            watcher.start(app.storage.mountMask);
             while (app.running) {
                 SDL_Event event;
                 while (SDL_PollEvent(&event)) {
@@ -238,27 +239,52 @@ int run() {
                 }
 
                 const Uint32 now = SDL_GetTicks();
+                if (app.catalogLoading &&
+                    catalogScan.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                    app.catalog = catalogScan.get();
+                    app.catalogLoading = false;
+                    app.redraw = true;
+                    app.focus = app.page == Page::Backup ? 0 : app.focus;
+                }
                 app.op = ops.snapshot();
                 const PadState controller = pad.read(now);
+                if (controller.connected != app.controllerConnected) app.redraw = true;
                 app.controllerConnected = controller.connected;
                 processPad(app, ops, controller, previousButtons, now, nextStickRepeat);
+                const bool wasActive = app.op.active;
                 app.op = ops.snapshot();
-                if (app.op.finished) afterOperation(app);
+                if (app.op.finished) {
+                    if (app.op.serial != app.handledSerial) app.redraw = true;
+                    afterOperation(app);
+                }
+                // Progress changes continuously; four updates a second is enough.
+                if ((app.op.active || wasActive) && SDL_TICKS_PASSED(now, nextProgressRedraw)) {
+                    app.redraw = true;
+                    nextProgressRedraw = now + 250;
+                }
 
-                if (SDL_TICKS_PASSED(now, nextUsbPoll)) {
-                    nextUsbPoll = now + UsbPollMs;
-                    if (usbMountMask() != app.storage.mountMask) {
-                        appLog("usb change detected");
-                        refreshStorage(app);
-                        app.restoreScanned = false;
-                        if (app.page == Page::Restore && !app.op.active) rescanRestore(app);
-                    }
+                StorageSnapshot changed;
+                if (watcher.take(changed)) {
+                    applyStorage(app, std::move(changed));
+                    app.restoreScanned = false;
+                    if (app.page == Page::Restore && !app.op.active) rescanRestore(app);
                 }
                 if (app.settingsDirty) {
                     app.settingsDirty = false;
                     saveSettings(app.settings);
                 }
 
+                // Software rendering a full 1080p frame is expensive on the PS4, so
+                // only draw when something changed (plus a slow heartbeat).
+#ifndef PS4_BUILD
+                if (demo.active()) app.redraw = true;
+#endif
+                if (!app.redraw && !SDL_TICKS_PASSED(now, nextHeartbeat)) {
+                    SDL_Delay(8);
+                    continue;
+                }
+                app.redraw = false;
+                nextHeartbeat = now + 1000;
                 ui.render(app);
 #ifndef PS4_BUILD
                 if (demo.active() && ++demo.frames % 12 == 0) {

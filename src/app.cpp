@@ -329,7 +329,7 @@ void runMenu(AppState& state, Coordinator& coordinator, MenuCommand command) {
             break;
         case MenuCommand::Rescan:
             refreshStorage(state);
-            if (state.page == Page::Backup) {
+            if (state.page == Page::Backup && !state.catalogLoading) {
                 state.catalog = scanInstalledGames();
                 state.focus = 0;
             } else if (state.page == Page::Restore) {
@@ -449,7 +449,12 @@ void applySettings(AppState& state) {
 }
 
 void refreshStorage(AppState& state) {
-    state.storage = scanStorage();
+    applyStorage(state, scanStorage());
+}
+
+void applyStorage(AppState& state, StorageSnapshot storage) {
+    state.storage = std::move(storage);
+    state.redraw = true;
     if (state.browser.device >= 0 && !state.storage.find(state.browser.device)) {
         state.browser.device = -1;
         state.browser.path.clear();
@@ -503,6 +508,7 @@ const UsbDevice* backupDestination(const AppState& state) {
 }
 
 void dispatch(AppState& state, Coordinator& coordinator, Action action) {
+    state.redraw = true;
     if (action == Action::Quit) {
         state.running = false;
         return;

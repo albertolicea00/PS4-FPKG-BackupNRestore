@@ -23,7 +23,7 @@ enum class TextId {
     PageBackupTitle, PageRestoreTitle, PageInstallerTitle, PageSettingsTitle,
     UsbFreeHeader, NoUsbHeader,
     // Backup page
-    BackupNoTitles, BackupInstalledTitles, CatalogScanComplete, CatalogAccessFail, JailbreakFailed,
+    BackupNoTitles, ScanningGames, BackupInstalledTitles, CatalogScanComplete, CatalogAccessFail, JailbreakFailed,
     VersionUnavailable, TypeUnknown, FpkgType, RetailPkg, Patch, DlcCount, SelectedWord,
     TotalSizeFmt, NothingSelected, DestinationFmt, NoDestination, OriginalUntouched,
     BackupVsDump, DumpNote,

@@ -3,6 +3,8 @@
 #include "log.h"
 #include "platform.h"
 
+#include <chrono>
+
 const UsbDevice* StorageSnapshot::find(int index) const {
     for (const auto& device : devices)
         if (device.index == index) return &device;
@@ -29,7 +31,7 @@ unsigned usbMountMask() {
 StorageSnapshot scanStorage() {
     StorageSnapshot snapshot;
     for (int i = 0; i < platform::UsbSlots; ++i) {
-        if (!platform::usbMounted(i)) continue;
+        if (!platform::usbMounted(i, true)) continue;
         snapshot.mountMask |= 1u << i;
         UsbDevice device;
         device.index = i;
@@ -42,4 +44,40 @@ StorageSnapshot scanStorage() {
         snapshot.devices.push_back(device);
     }
     return snapshot;
+}
+
+StorageWatcher::~StorageWatcher() { stop(); }
+
+void StorageWatcher::start(unsigned initialMask) {
+    stop();
+    stopping = false;
+    worker = std::thread([this, initialMask] { run(initialMask); });
+}
+
+void StorageWatcher::stop() {
+    stopping = true;
+    if (worker.joinable()) worker.join();
+}
+
+bool StorageWatcher::take(StorageSnapshot& out) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!hasPending) return false;
+    out = std::move(pending);
+    hasPending = false;
+    return true;
+}
+
+void StorageWatcher::run(unsigned mask) {
+    while (!stopping) {
+        const unsigned current = usbMountMask();
+        if (current != mask) {
+            appLog("usb change detected: 0x%02X -> 0x%02X", mask, current);
+            StorageSnapshot snapshot = scanStorage();
+            mask = snapshot.mountMask;
+            std::lock_guard<std::mutex> lock(mutex);
+            pending = std::move(snapshot);
+            hasPending = true;
+        }
+        for (int i = 0; i < 10 && !stopping; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
 }

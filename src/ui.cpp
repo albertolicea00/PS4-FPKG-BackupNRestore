@@ -622,6 +622,10 @@ void Ui::backup(const AppState& state) {
         text(Left, 266, tr(language, TextId::NoDestination), FontSize::Body, Amber);
 
     const auto& games = state.catalog.games;
+    if (state.catalogLoading) {
+        centeredText(960, 520, tr(language, TextId::ScanningGames), FontSize::Heading, White);
+        return;
+    }
     if (games.empty()) {
         centeredText(960, 500, tr(language, TextId::BackupNoTitles), FontSize::Heading, White);
         const std::string reason = !state.consoleAccess
