@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <sys/stat.h>
 
 #ifdef PS4_BUILD
 #include <orbis/AppInstUtil.h>
@@ -98,19 +99,54 @@ std::string path(const std::string& consolePath) {
 #endif
 }
 
-bool usbMounted(int index) {
-    if (index < 0 || index >= UsbSlots) return false;
 #ifdef PS4_BUILD
-    // Adapted from Itemzflow utils.cpp sceShellCoreUtilIsUsbMassStorageMounted_func:
-    // poll the SceAutoMountUsbMass event flag and test the device bit.
+namespace {
+// Adapted from Itemzflow utils.cpp sceShellCoreUtilIsUsbMassStorageMounted_func:
+// poll the SceAutoMountUsbMass event flag. Returns false when the flag cannot
+// be opened from this process.
+bool usbEventBits(uint64_t& bits, bool verbose) {
     OrbisKernelEventFlag flag = nullptr;
-    if (sceKernelOpenEventFlag(&flag, "SceAutoMountUsbMass") != 0) return false;
-    uint64_t bits = 0;
-    sceKernelPollEventFlag(flag, 0xFFFFFFF, 0x02 /* SCE_KERNEL_EVF_WAITMODE_OR */, &bits);
+    const int opened = sceKernelOpenEventFlag(&flag, "SceAutoMountUsbMass");
+    if (opened != 0) {
+        if (verbose) appLog("usb: SceAutoMountUsbMass open failed 0x%08X", static_cast<unsigned>(opened));
+        return false;
+    }
+    bits = 0;
+    const int polled = sceKernelPollEventFlag(flag, 0xFFFFFFF, 0x02 /* SCE_KERNEL_EVF_WAITMODE_OR */, &bits);
     sceKernelCloseEventFlag(flag);
-    return ((bits >> index) & 1u) != 0 && fs::isDirectory("/mnt/usb" + std::to_string(index));
+    if (verbose) appLog("usb: event flag poll 0x%08X bits 0x%llX", static_cast<unsigned>(polled),
+                        static_cast<unsigned long long>(bits));
+    return true;
+}
+
+// A mounted device is a directory on a different file system than /mnt.
+bool isMountPoint(const std::string& root, bool verbose) {
+    struct stat device{};
+    struct stat parent{};
+    const bool deviceOk = stat(root.c_str(), &device) == 0 && S_ISDIR(device.st_mode);
+    const bool parentOk = stat("/mnt", &parent) == 0;
+    const bool mounted = deviceOk && parentOk && device.st_dev != parent.st_dev;
+    if (verbose && deviceOk)
+        appLog("usb: %s dev=%llu /mnt dev=%llu mounted=%d", root.c_str(),
+               static_cast<unsigned long long>(device.st_dev), static_cast<unsigned long long>(parent.st_dev),
+               mounted ? 1 : 0);
+    return mounted;
+}
+}
+#endif
+
+bool usbMounted(int index, bool verbose) {
+    if (index < 0 || index >= UsbSlots) return false;
+    const std::string root = path("/mnt/usb" + std::to_string(index));
+#ifdef PS4_BUILD
+    // The event flag is what Itemzflow uses, but it is not readable from every
+    // process, so a mount-point check is used as well.
+    uint64_t bits = 0;
+    if (usbEventBits(bits, verbose && index == 0) && ((bits >> index) & 1u) && fs::isDirectory(root)) return true;
+    return isMountPoint(root, verbose);
 #else
-    return fs::isDirectory(path("/mnt/usb" + std::to_string(index)));
+    (void)verbose;
+    return fs::isDirectory(root);
 #endif
 }
 

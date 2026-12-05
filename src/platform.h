@@ -21,7 +21,7 @@ bool jailbroken();
 std::string path(const std::string& consolePath);
 
 // True when the console reports /mnt/usb<index> as a mounted mass-storage device.
-bool usbMounted(int index);
+bool usbMounted(int index, bool verbose = false);
 
 // System Cross/Circle assignment: 1 = Cross confirms, 0 = Circle confirms, -1 = unknown.
 int systemConfirmButton();
