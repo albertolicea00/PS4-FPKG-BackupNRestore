@@ -51,6 +51,8 @@ void addDlc(GameEntry& game, const std::string& package, std::string name, std::
     }
     entry.name = name.empty() ? fs::baseName(fs::parent(package)) : name;
     entry.contentId = contentId;
+    appLog("catalog: %s add-on '%s' content=%s size=%llu path=%s", game.titleId.c_str(), entry.name.c_str(),
+           entry.contentId.c_str(), static_cast<unsigned long long>(entry.size), entry.packagePath.c_str());
     game.dlc.push_back(std::move(entry));
 }
 
@@ -121,6 +123,10 @@ bool loadOne(const std::string& titleId, const std::string& root, GameEntry& out
         "/user/appmeta/external/" + titleId + "/icon0.png",
         "/system_data/priv/appmeta/" + titleId + "/icon0.png"
     });
+    appLog("catalog: %s root=%s sfo=%s name='%s' version=%s pkg_ok=%d icon=%s patch=%s patch_ver=%s", titleId.c_str(),
+           root.c_str(), sfoPath.empty() ? "(none)" : sfoPath.c_str(), out.name.c_str(), out.version.c_str(),
+           pkgReadable ? 1 : 0, out.iconPath.empty() ? "(none)" : out.iconPath.c_str(),
+           out.patchPath.empty() ? "(none)" : out.patchPath.c_str(), out.patchVersion.c_str());
     findDlc(out);
     return true;
 }
@@ -134,6 +140,8 @@ std::uint64_t GameEntry::totalSize() const {
 
 CatalogSnapshot scanInstalledGames() {
     CatalogSnapshot snapshot;
+    const unsigned long long started = appLogMillis();
+    appLog("catalog: scan start");
     platform::loadDlcDatabase();
     for (const char* rootValue : AppRoots) {
         const std::string root = platform::path(rootValue);
@@ -156,6 +164,7 @@ CatalogSnapshot scanInstalledGames() {
         appLog("catalog: %s base=%llu patch=%llu dlc=%zu fpkg=%d", game.titleId.c_str(),
                static_cast<unsigned long long>(game.baseSize), static_cast<unsigned long long>(game.patchSize),
                game.dlc.size(), game.fpkgKnown ? (game.fpkg ? 1 : 0) : -1);
-    appLog("catalog: %zu titles, accessible=%d", snapshot.games.size(), snapshot.accessible ? 1 : 0);
+    appLog("catalog: %zu titles, accessible=%d, took %llu ms", snapshot.games.size(), snapshot.accessible ? 1 : 0,
+           appLogMillis() - started);
     return snapshot;
 }

@@ -68,6 +68,8 @@ bool StorageWatcher::take(StorageSnapshot& out) {
 }
 
 void StorageWatcher::run(unsigned mask) {
+    appLogSetThreadName("usb-watch");
+    appLog("usb watcher started with mask 0x%02X", mask);
     while (!stopping) {
         const unsigned current = usbMountMask();
         if (current != mask) {

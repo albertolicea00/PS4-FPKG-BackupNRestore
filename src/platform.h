@@ -25,6 +25,8 @@ bool usbMounted(int index, bool verbose = false);
 
 // System Cross/Circle assignment: 1 = Cross confirms, 0 = Circle confirms, -1 = unknown.
 int systemConfirmButton();
+// Writes firmware, user, process and path-access details to the log.
+void logSystemInfo();
 
 struct DlcRecord {
     std::string directory;   // addcont directory name

@@ -25,7 +25,64 @@ constexpr int CanvasWidth = 1920;
 constexpr int CanvasHeight = 1080;
 constexpr int StickDeadZone = 176;
 
+const char* buttonName(Button button) {
+    switch (button) {
+        case Cross: return "Cross";
+        case Circle: return "Circle";
+        case Square: return "Square";
+        case Triangle: return "Triangle";
+        case Up: return "Up";
+        case Down: return "Down";
+        case Left: return "Left";
+        case Right: return "Right";
+        case L1: return "L1";
+        case R1: return "R1";
+        default: return "other";
+    }
+}
+
+// Logs every five seconds how many frames were drawn, how long they took and
+// how often the loop ran, to diagnose low frame rates on the console.
+struct FrameStats {
+    Uint32 windowStart = 0;
+    unsigned loops = 0;
+    unsigned drawn = 0;
+    Uint32 totalMs = 0;
+    Uint32 worstMs = 0;
+
+    void loop(Uint32 now, const AppState& app) {
+        ++loops;
+        if (windowStart == 0) windowStart = now;
+        if (now - windowStart < 5000) return;
+        appLog("perf: %u frames drawn in %u ms (%.1f fps drawn), %u loop iterations, avg frame %.1f ms, worst %u ms, "
+               "page=%d op_active=%d catalog_loading=%d", drawn, now - windowStart,
+               drawn * 1000.0 / (now - windowStart), loops, drawn ? static_cast<double>(totalMs) / drawn : 0.0, worstMs,
+               static_cast<int>(app.page), app.op.active ? 1 : 0, app.catalogLoading ? 1 : 0);
+        windowStart = now;
+        loops = drawn = totalMs = worstMs = 0;
+    }
+    void record(Uint32 ms) {
+        ++drawn;
+        totalMs += ms;
+        if (ms > worstMs) worstMs = ms;
+    }
+};
+
+// Mirrors the log to the backup destination USB (or the first writable one).
+void updateLogMirror(const AppState& app) {
+    const UsbDevice* device = backupDestination(app);
+    if (!device) {
+        if (!appLogMirrorTarget().empty()) {
+            appLog("log: no writable USB, mirror stopped");
+            appLogStopMirror();
+        }
+        return;
+    }
+    appLogMirrorTo(device->root);
+}
+
 void dispatchButton(AppState& app, Coordinator& ops, Button button) {
+    appLog("pad: pressed %s (cross confirms=%d)", buttonName(button), app.crossConfirms ? 1 : 0);
     if (button == Cross) {
         dispatch(app, ops, app.crossConfirms ? Action::Confirm : Action::Back);
         return;
@@ -48,6 +105,7 @@ void dispatchButton(AppState& app, Coordinator& ops, Button button) {
 }
 
 void dispatchKey(AppState& app, Coordinator& ops, SDL_Keycode key) {
+    appLog("key: pressed %s", SDL_GetKeyName(key));
     switch (key) {
         case SDLK_UP: case SDLK_w: dispatch(app, ops, Action::Up); break;
         case SDLK_DOWN: case SDLK_s: dispatch(app, ops, Action::Down); break;
@@ -112,6 +170,7 @@ void processPad(AppState& app, Coordinator& ops, const PadState& current, std::u
         else if (y < 255 - StickDeadZone) action = Action::Up;
         else if (y > StickDeadZone) action = Action::Down;
         if (action != Action::Quit) {
+            appLog("pad: left stick x=%d y=%d", x, y);
             dispatch(app, ops, action);
             nextStickRepeat = now + 180;
         }
@@ -205,16 +264,24 @@ int run() {
             Coordinator ops;
             AppState app;
             app.settings = loadSettings();
+            appLog("settings: loaded from %s: safe_area=%d hints=%d confirm=%d language=%s destination=%d",
+                   settingsPath().c_str(), app.settings.showSafeArea ? 1 : 0, app.settings.showButtonHints ? 1 : 0,
+                   static_cast<int>(app.settings.confirm), languageName(app.settings.language), app.settings.destinationUsb);
             app.systemConfirm = platform::systemConfirmButton();
             applySettings(app);
             app.consoleAccess = platform::init(app.consoleAccessError);
             if (!app.consoleAccess) appLog("console access: %s", app.consoleAccessError.c_str());
+            platform::logSystemInfo();
 
             app.storage = scanStorage();
             // The installed-game scan reads every package header and the add-on
             // database; run it in the background so input works immediately.
             app.catalogLoading = true;
-            std::future<CatalogSnapshot> catalogScan = std::async(std::launch::async, scanInstalledGames);
+            std::future<CatalogSnapshot> catalogScan = std::async(std::launch::async, [] {
+                appLogSetThreadName("catalog");
+                return scanInstalledGames();
+            });
+            updateLogMirror(app);
 
             std::uint32_t previousButtons = 0;
 #ifndef PS4_BUILD
@@ -224,6 +291,7 @@ int run() {
             Uint32 nextStickRepeat = 0;
             Uint32 nextProgressRedraw = 0;
             Uint32 nextHeartbeat = 0;
+            FrameStats frames;
             StorageWatcher watcher;
             watcher.start(app.storage.mountMask);
             while (app.running) {
@@ -239,16 +307,21 @@ int run() {
                 }
 
                 const Uint32 now = SDL_GetTicks();
+                frames.loop(now, app);
                 if (app.catalogLoading &&
                     catalogScan.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                     app.catalog = catalogScan.get();
                     app.catalogLoading = false;
+                    appLog("catalog: background scan delivered %zu titles", app.catalog.games.size());
                     app.redraw = true;
                     app.focus = app.page == Page::Backup ? 0 : app.focus;
                 }
                 app.op = ops.snapshot();
                 const PadState controller = pad.read(now);
-                if (controller.connected != app.controllerConnected) app.redraw = true;
+                if (controller.connected != app.controllerConnected) {
+                    app.redraw = true;
+                    appLog("pad: controller %s", controller.connected ? "connected" : "disconnected");
+                }
                 app.controllerConnected = controller.connected;
                 processPad(app, ops, controller, previousButtons, now, nextStickRepeat);
                 const bool wasActive = app.op.active;
@@ -266,6 +339,7 @@ int run() {
                 StorageSnapshot changed;
                 if (watcher.take(changed)) {
                     applyStorage(app, std::move(changed));
+                    updateLogMirror(app);
                     app.restoreScanned = false;
                     if (app.page == Page::Restore && !app.op.active) rescanRestore(app);
                 }
@@ -285,6 +359,7 @@ int run() {
                 }
                 app.redraw = false;
                 nextHeartbeat = now + 1000;
+                const Uint32 frameStart = SDL_GetTicks();
                 ui.render(app);
 #ifndef PS4_BUILD
                 if (demo.active() && ++demo.frames % 12 == 0) {
@@ -310,7 +385,9 @@ int run() {
                     result = 1;
                     break;
                 }
+                frames.record(SDL_GetTicks() - frameStart);
 #else
+                frames.record(SDL_GetTicks() - frameStart);
                 SDL_Delay(8);
 #endif
             }
@@ -328,8 +405,18 @@ int run() {
 
 int main(int, char**) {
     appLogOpen();
-    appLog("startup");
+#ifndef APP_VERSION
+#define APP_VERSION "dev"
+#endif
+    appLog("startup: PS4 FPKG Backup & Restore %s, built %s %s, %s build", APP_VERSION, __DATE__, __TIME__,
+#ifdef PS4_BUILD
+           "PS4"
+#else
+           "desktop"
+#endif
+    );
     const int result = run();
+    appLog("main loop ended, result=%d", result);
     platform::shutdown();
     appLog("shutdown; result=%d", result);
     appLogClose();

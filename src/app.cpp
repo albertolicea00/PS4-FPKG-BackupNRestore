@@ -33,11 +33,77 @@ int sectionForPage(Page page) {
 
 Language& lang(AppState& state) { return state.settings.language; }
 
+const char* actionName(Action action) {
+    switch (action) {
+        case Action::Up: return "Up";
+        case Action::Down: return "Down";
+        case Action::Left: return "Left";
+        case Action::Right: return "Right";
+        case Action::Confirm: return "Confirm";
+        case Action::Back: return "Back";
+        case Action::Toggle: return "Toggle";
+        case Action::Options: return "Options";
+        case Action::Help: return "Help";
+        case Action::PreviousSection: return "PreviousSection";
+        case Action::NextSection: return "NextSection";
+        case Action::Quit: return "Quit";
+    }
+    return "?";
+}
+
+const char* pageName(Page page) {
+    switch (page) {
+        case Page::Home: return "Home";
+        case Page::Backup: return "Backup";
+        case Page::Restore: return "Restore";
+        case Page::Installer: return "Installer";
+        case Page::Settings: return "Settings";
+    }
+    return "?";
+}
+
+const char* dialogName(DialogKind kind) {
+    switch (kind) {
+        case DialogKind::None: return "None";
+        case DialogKind::Info: return "Info";
+        case DialogKind::ConfirmBackup: return "ConfirmBackup";
+        case DialogKind::ConfirmDump: return "ConfirmDump";
+        case DialogKind::ConfirmLaunch: return "ConfirmLaunch";
+        case DialogKind::ConfirmInstall: return "ConfirmInstall";
+        case DialogKind::ConfirmRestore: return "ConfirmRestore";
+        case DialogKind::ConfirmCancel: return "ConfirmCancel";
+    }
+    return "?";
+}
+
+const char* menuName(MenuCommand command) {
+    switch (command) {
+        case MenuCommand::BackupMarked: return "BackupMarked";
+        case MenuCommand::BackupFocused: return "BackupFocused";
+        case MenuCommand::DumpMenu: return "DumpMenu";
+        case MenuCommand::MarkAll: return "MarkAll";
+        case MenuCommand::ClearMarks: return "ClearMarks";
+        case MenuCommand::Rescan: return "Rescan";
+        case MenuCommand::Help: return "Help";
+        case MenuCommand::CancelOperation: return "CancelOperation";
+        case MenuCommand::InstallMarked: return "InstallMarked";
+        case MenuCommand::InstallFocused: return "InstallFocused";
+        case MenuCommand::RestoreGame: return "RestoreGame";
+        case MenuCommand::DumpAll: return "DumpAll";
+        case MenuCommand::DumpBase: return "DumpBase";
+        case MenuCommand::DumpPatch: return "DumpPatch";
+        case MenuCommand::DumpAddOns: return "DumpAddOns";
+        case MenuCommand::DumpRemaster: return "DumpRemaster";
+    }
+    return "?";
+}
+
 void info(AppState& state, const std::string& title, const std::string& body) {
     state.dialog = Dialog{};
     state.dialog.kind = DialogKind::Info;
     state.dialog.title = title;
     state.dialog.body = body;
+    appLog("ui: info dialog '%s': %s", title.c_str(), body.c_str());
 }
 
 void ask(AppState& state, DialogKind kind, const std::string& title, const std::string& body) {
@@ -45,12 +111,16 @@ void ask(AppState& state, DialogKind kind, const std::string& title, const std::
     state.dialog.title = title;
     state.dialog.body = body;
     state.dialog.focus = 0;
+    appLog("ui: confirm dialog %s '%s': %s", dialogName(kind), title.c_str(), body.c_str());
 }
 
 void openMenu(AppState& state, std::vector<MenuItem> items) {
     state.menu.open = !items.empty();
     state.menu.items = std::move(items);
     state.menu.focus = 0;
+    std::string names;
+    for (const auto& item : state.menu.items) names += std::string(menuName(item.command)) + " ";
+    appLog("ui: menu opened on %s: %s", pageName(state.page), names.c_str());
 }
 
 void moveFocus(int& focus, int count, int delta) {
@@ -62,6 +132,7 @@ void moveFocus(int& focus, int count, int delta) {
 }
 
 void enterPage(AppState& state, Page page) {
+    appLog("ui: enter page %s (from %s)", pageName(page), pageName(state.page));
     state.page = page;
     state.focus = 0;
     if (page == Page::Restore && !state.restoreScanned) rescanRestore(state);
@@ -91,6 +162,11 @@ void requestBackup(AppState& state, std::vector<GameEntry> games) {
     std::uint64_t needed = 0;
     for (const auto& game : games) needed += bytesToCopy(planBackup(game, destination->root));
     const fs::Capacity capacity = fs::capacity(destination->root);
+    appLog("backup: request %zu games, %llu bytes still to copy, destination usb%d %s, capacity known=%d free=%llu",
+           games.size(), static_cast<unsigned long long>(needed), destination->index, destination->root.c_str(),
+           capacity.known ? 1 : 0, static_cast<unsigned long long>(capacity.freeBytes));
+    for (const auto& game : games) appLog("backup:   %s '%s' total=%llu", game.titleId.c_str(), game.name.c_str(),
+                                          static_cast<unsigned long long>(game.totalSize()));
     if (!capacity.known || capacity.freeBytes < needed + 16ull * 1024 * 1024) {
         info(state, tr(language, TextId::MsgDiskFull),
              format(tr(language, TextId::DlgNoSpace), {fs::formatBytes(needed), fs::formatBytes(capacity.freeBytes)}));
@@ -106,6 +182,7 @@ void requestBackup(AppState& state, std::vector<GameEntry> games) {
 }
 
 void requestDump(AppState& state, DumpMode mode) {
+    appLog("dump: request mode=%d focus=%d", static_cast<int>(mode), state.focus);
     const Language language = state.settings.language;
     if (state.catalog.games.empty()) return;
     const GameEntry& game = state.catalog.games[static_cast<std::size_t>(state.focus)];
@@ -146,6 +223,8 @@ void requestDump(AppState& state, DumpMode mode) {
 // ------------------------------------------------------- Install / Restore ---
 
 void requestInstall(AppState& state, std::vector<std::string> paths) {
+    appLog("install: request for %zu packages", paths.size());
+    for (const auto& path : paths) appLog("install:   %s", path.c_str());
     const Language language = state.settings.language;
     if (paths.empty()) {
         info(state, tr(language, TextId::PageInstallerTitle), tr(language, TextId::DlgNothingSelected));
@@ -170,6 +249,7 @@ void requestInstall(AppState& state, std::vector<std::string> paths) {
 }
 
 void requestRestore(AppState& state) {
+    appLog("restore: request for focus %d of %zu groups", state.restoreFocus, state.restore.groups.size());
     const Language language = state.settings.language;
     if (state.restore.groups.empty()) return;
     const BackupGroup& group = state.restore.groups[static_cast<std::size_t>(state.restoreFocus)];
@@ -208,6 +288,7 @@ std::string deviceRoot(const AppState& state, int index) {
 }
 
 void browserUp(AppState& state) {
+    appLog("browser: up from device=%d path=%s", state.browser.device, state.browser.path.c_str());
     Browser& browser = state.browser;
     if (browser.device < 0) {
         enterPage(state, Page::Home);
@@ -231,6 +312,7 @@ void browserUp(AppState& state) {
 }
 
 void browserConfirm(AppState& state) {
+    appLog("browser: confirm device=%d path=%s focus=%d", state.browser.device, state.browser.path.c_str(), state.browser.focus);
     Browser& browser = state.browser;
     if (browser.device < 0) {
         if (state.storage.devices.empty()) return;
@@ -295,6 +377,7 @@ void openPageMenu(AppState& state) {
 }
 
 void runMenu(AppState& state, Coordinator& coordinator, MenuCommand command) {
+    appLog("ui: menu command %s on %s", menuName(command), pageName(state.page));
     state.menu.open = false;
     switch (command) {
         case MenuCommand::BackupMarked: requestBackup(state, markedGames(state)); break;
@@ -363,6 +446,7 @@ void runMenu(AppState& state, Coordinator& coordinator, MenuCommand command) {
 // -------------------------------------------------------------- Dialogs ---
 
 void acceptDialog(AppState& state, Coordinator& coordinator) {
+    appLog("ui: dialog %s accepted", dialogName(state.dialog.kind));
     Dialog dialog = std::move(state.dialog);
     state.dialog = Dialog{};
     const Language language = state.settings.language;
@@ -395,6 +479,7 @@ void acceptDialog(AppState& state, Coordinator& coordinator) {
         case DialogKind::None:
             break;
     }
+    appLog("ui: dialog %s result: operation started=%d", dialogName(dialog.kind), started ? 1 : 0);
     if (!started) info(state, tr(language, TextId::DlgCancel), tr(language, TextId::DlgBusy));
 }
 
@@ -403,9 +488,15 @@ void handleDialog(AppState& state, Coordinator& coordinator, Action action) {
     switch (action) {
         case Action::Left: case Action::Up: if (!single) state.dialog.focus = 0; break;
         case Action::Right: case Action::Down: if (!single) state.dialog.focus = 1; break;
-        case Action::Back: state.dialog = Dialog{}; break;
+        case Action::Back:
+            appLog("ui: dialog %s dismissed with Back", dialogName(state.dialog.kind));
+            state.dialog = Dialog{};
+            break;
         case Action::Confirm:
-            if (single || state.dialog.focus == 1) state.dialog = Dialog{};
+            if (single || state.dialog.focus == 1) {
+                appLog("ui: dialog %s closed (%s)", dialogName(state.dialog.kind), single ? "ok" : "cancel");
+                state.dialog = Dialog{};
+            }
             else acceptDialog(state, coordinator);
             break;
         default: break;
@@ -436,6 +527,9 @@ void toggleSetting(AppState& state, int direction) {
         default: return;
     }
     state.settingsDirty = true;
+    appLog("settings: safe_area=%d hints=%d confirm=%d language=%s destination=%d (cross confirms=%d)",
+           settings.showSafeArea ? 1 : 0, settings.showButtonHints ? 1 : 0, static_cast<int>(settings.confirm),
+           languageName(settings.language), settings.destinationUsb, state.crossConfirms ? 1 : 0);
     applySettings(state);
 }
 }
@@ -453,6 +547,12 @@ void refreshStorage(AppState& state) {
 }
 
 void applyStorage(AppState& state, StorageSnapshot storage) {
+    appLog("storage: applying inventory with %zu devices (mask 0x%02X)", storage.devices.size(), storage.mountMask);
+    for (const auto& device : storage.devices)
+        appLog("storage: usb%d root=%s writable=%d capacity_known=%d free=%llu total=%llu", device.index,
+               device.root.c_str(), device.writable ? 1 : 0, device.capacity.known ? 1 : 0,
+               static_cast<unsigned long long>(device.capacity.freeBytes),
+               static_cast<unsigned long long>(device.capacity.totalBytes));
     state.storage = std::move(storage);
     state.redraw = true;
     if (state.browser.device >= 0 && !state.storage.find(state.browser.device)) {
@@ -463,6 +563,7 @@ void applyStorage(AppState& state, StorageSnapshot storage) {
 }
 
 void refreshBrowser(AppState& state) {
+    appLog("browser: refresh device=%d path=%s", state.browser.device, state.browser.path.c_str());
     Browser& browser = state.browser;
     browser.entries.clear();
     if (browser.device < 0) {
@@ -490,9 +591,19 @@ void refreshBrowser(AppState& state) {
 }
 
 void rescanRestore(AppState& state) {
+    const unsigned long long started = appLogMillis();
     state.restore = scanBackups(state.storage);
     state.restoreScanned = true;
     state.restoreFocus = std::clamp(state.restoreFocus, 0, std::max(0, static_cast<int>(state.restore.groups.size()) - 1));
+    appLog("restore: scan found %zu games, %zu unreadable, took %llu ms", state.restore.groups.size(),
+           state.restore.unreadable.size(), appLogMillis() - started);
+    for (const auto& group : state.restore.groups) {
+        appLog("restore:   %s '%s' packages=%zu plan=%zu base=%d notes=%zu bytes=%llu", group.titleId.c_str(),
+               group.title.c_str(), group.packages.size(), group.plan.size(), group.hasBase ? 1 : 0, group.notes.size(),
+               static_cast<unsigned long long>(group.planBytes));
+        for (const auto& step : group.plan)
+            appLog("restore:     plan %s %s v%s", pkgKindName(step.kind), step.path.c_str(), step.appVersion.c_str());
+    }
 }
 
 const PkgMetaCache& browserMeta(AppState& state, const std::string& path) {
@@ -508,6 +619,9 @@ const UsbDevice* backupDestination(const AppState& state) {
 }
 
 void dispatch(AppState& state, Coordinator& coordinator, Action action) {
+    appLog("input: %s on %s focus=%d restoreFocus=%d browserFocus=%d menu=%d dialog=%s op=%s", actionName(action),
+           pageName(state.page), state.focus, state.restoreFocus, state.browser.focus, state.menu.open ? 1 : 0,
+           dialogName(state.dialog.kind), state.op.active ? "active" : (state.op.finished ? "finished" : "idle"));
     state.redraw = true;
     if (action == Action::Quit) {
         state.running = false;

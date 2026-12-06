@@ -1,9 +1,12 @@
 #include "fs.h"
 
+#include "log.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -37,6 +40,7 @@ bool fileSize(const std::string& path, std::uint64_t& size) {
 bool list(const std::string& path, std::vector<DirEntry>& out) {
     out.clear();
     DIR* directory = opendir(path.c_str());
+    if (!directory) appLog("fs: opendir %s failed errno=%d (%s)", path.c_str(), errno, std::strerror(errno));
     if (!directory) return false;
     while (dirent* entry = readdir(directory)) {
         const std::string name(entry->d_name);
@@ -45,13 +49,17 @@ bool list(const std::string& path, std::vector<DirEntry>& out) {
         item.name = name;
         struct stat info{};
         const std::string full = join(path, name);
-        if (stat(full.c_str(), &info) != 0) continue;
+        if (stat(full.c_str(), &info) != 0) {
+            appLog("fs: stat %s failed errno=%d", full.c_str(), errno);
+            continue;
+        }
         item.directory = S_ISDIR(info.st_mode);
         if (!item.directory && !S_ISREG(info.st_mode)) continue;
         item.size = item.directory || info.st_size < 0 ? 0 : static_cast<std::uint64_t>(info.st_size);
         out.push_back(std::move(item));
     }
     closedir(directory);
+    appLog("fs: list %s -> %zu entries", path.c_str(), out.size());
     std::sort(out.begin(), out.end(), [](const DirEntry& a, const DirEntry& b) {
         if (a.directory != b.directory) return a.directory;
         return lower(a.name) < lower(b.name);
@@ -65,7 +73,10 @@ bool makeDirectories(const std::string& path) {
     const std::string up = parent(path);
     if (!up.empty() && up != path && !makeDirectories(up)) return false;
     if (mkdir(path.c_str(), 0777) == 0) return true;
-    return errno == EEXIST && isDirectory(path);
+    const int error = errno;
+    if (error == EEXIST && isDirectory(path)) return true;
+    appLog("fs: mkdir %s failed errno=%d (%s)", path.c_str(), error, std::strerror(error));
+    return false;
 }
 
 #ifdef PS4_BUILD
@@ -105,10 +116,18 @@ Capacity capacity(const std::string& path) {
     Capacity result;
 #ifdef PS4_BUILD
     const int fd = open(path.c_str(), O_RDONLY);
+    if (fd < 0) appLog("fs: capacity open %s failed errno=%d", path.c_str(), errno);
     if (fd >= 0) {
         KernelStatfs info{};
         const int status = _fstatfs(fd, &info);
+        const int error = errno;
         close(fd);
+        appLog("fs: _fstatfs %s -> %d errno=%d version=0x%08X type=%u fstype='%.16s' from='%.88s' on='%.88s' "
+               "bsize=%llu iosize=%llu blocks=%llu bfree=%llu bavail=%lld flags=0x%llX",
+               path.c_str(), status, status ? error : 0, info.version, info.type, info.fstypename, info.mntfromname,
+               info.mntonname, static_cast<unsigned long long>(info.bsize), static_cast<unsigned long long>(info.iosize),
+               static_cast<unsigned long long>(info.blocks), static_cast<unsigned long long>(info.bfree),
+               static_cast<long long>(info.bavail), static_cast<unsigned long long>(info.flags));
         if (status == 0 && info.bsize > 0 && info.blocks > 0) {
             result.known = true;
             result.freeBytes = info.bavail > 0 ? static_cast<std::uint64_t>(info.bavail) * info.bsize : 0;
@@ -118,7 +137,11 @@ Capacity capacity(const std::string& path) {
     }
 #endif
     struct statvfs info{};
-    if (statvfs(path.c_str(), &info) != 0) return result;
+    const int status = statvfs(path.c_str(), &info);
+    appLog("fs: statvfs %s -> %d errno=%d bsize=%lu frsize=%lu blocks=%llu bavail=%llu", path.c_str(), status,
+           status ? errno : 0, static_cast<unsigned long>(info.f_bsize), static_cast<unsigned long>(info.f_frsize),
+           static_cast<unsigned long long>(info.f_blocks), static_cast<unsigned long long>(info.f_bavail));
+    if (status != 0) return result;
     const std::uint64_t unit = info.f_frsize ? info.f_frsize : info.f_bsize;
     if (unit == 0 || info.f_blocks == 0) return result;
     result.known = true;
@@ -131,14 +154,19 @@ bool canWrite(const std::string& directory) {
     const std::string probe = join(directory, ".fpkg-manager-write-test");
     const int fd = open(probe.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
     if (fd < 0) {
+        const int error = errno;
+        appLog("fs: write probe open %s failed errno=%d (%s)", probe.c_str(), error, std::strerror(error));
         // A probe left behind by an interrupted session still proves nothing; try to clear it once.
-        if (errno == EEXIST && unlink(probe.c_str()) == 0) return canWrite(directory);
+        if (error == EEXIST && unlink(probe.c_str()) == 0) return canWrite(directory);
         return false;
     }
     const char byte = 0;
     const bool wrote = write(fd, &byte, 1) == 1;
+    const int writeError = errno;
     const bool closed = close(fd) == 0;
     const bool removed = unlink(probe.c_str()) == 0;
+    appLog("fs: write probe %s wrote=%d closed=%d removed=%d errno=%d", directory.c_str(), wrote ? 1 : 0,
+           closed ? 1 : 0, removed ? 1 : 0, wrote ? 0 : writeError);
     return wrote && closed && removed;
 }
 

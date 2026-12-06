@@ -89,6 +89,7 @@ bool InstallService::ready(std::uint32_t& errorCode) {
             return false;
         }
         appInst = true;
+        appLog("bgft: AppInstUtil initialized");
     }
     if (!bgft) {
         heap = std::calloc(1, BgftHeapSize);
@@ -106,6 +107,7 @@ bool InstallService::ready(std::uint32_t& errorCode) {
             return false;
         }
         bgft = true;
+        appLog("bgft: service initialized (heap %zu bytes)", BgftHeapSize);
     }
     return true;
 #else
@@ -143,13 +145,17 @@ InstallOutcome InstallService::install(const std::string& path, const std::strin
     char titleId[16]{};
     int appFlag = 0;
     int result = sceAppInstUtilGetTitleIdFromPkg(path.c_str(), titleId, &appFlag);
+    appLog("bgft: GetTitleIdFromPkg(%s) = 0x%08X title_id=%s is_app=%d", path.c_str(), static_cast<unsigned>(result), titleId, appFlag);
     if (result != 0) {
         errorCode = static_cast<std::uint32_t>(result);
         return InstallOutcome::Failed;
     }
 
     int exists = 0;
-    const bool existsKnown = sceAppInstUtilAppExists(titleId, &exists) == 0;
+    const int existsResult = sceAppInstUtilAppExists(titleId, &exists);
+    const bool existsKnown = existsResult == 0;
+    appLog("bgft: AppExists(%s) = 0x%08X exists=%d (package is_app=%d patch_or_addon=%d)", titleId,
+           static_cast<unsigned>(existsResult), exists, isApp ? 1 : 0, isPatchOrAddOn ? 1 : 0);
     // Itemzflow refuses a patch whose base is missing; the same applies to add-ons.
     if (isPatchOrAddOn && existsKnown && !exists) return InstallOutcome::BaseMissing;
     // Itemzflow offers to uninstall an installed base game and retry. This app
@@ -171,6 +177,7 @@ InstallOutcome InstallService::install(const std::string& path, const std::strin
     int task = -1;
     result = sceBgftServiceIntDownloadRegisterTaskByStorageEx(&params, &task);
     const auto code = static_cast<std::uint32_t>(result);
+    appLog("bgft: RegisterTaskByStorageEx(%s, name='%s') = 0x%08X task=%d", path.c_str(), contentName.c_str(), code, task);
     if (code == ErrAlreadyExists1 || code == ErrAlreadyExists2) {
         errorCode = code;
         return InstallOutcome::AlreadyInstalled;
@@ -185,6 +192,7 @@ InstallOutcome InstallService::install(const std::string& path, const std::strin
     }
     appLog("install %s: task 0x%08X", path.c_str(), static_cast<unsigned>(task));
     result = sceBgftServiceDownloadStartTask(task);
+    appLog("bgft: StartTask(%d) = 0x%08X", task, static_cast<unsigned>(result));
     if (result != 0) {
         errorCode = static_cast<std::uint32_t>(result);
         return InstallOutcome::Failed;
@@ -200,10 +208,13 @@ InstallOutcome InstallService::install(const std::string& path, const std::strin
         std::memset(&info, 0, sizeof(info));
         result = sceBgftServiceDownloadGetProgress(task, &info);
         if (result != 0) {
+            appLog("bgft: GetProgress(%d) = 0x%08X", task, static_cast<unsigned>(result));
             errorCode = static_cast<std::uint32_t>(result);
             return InstallOutcome::Failed;
         }
         if (info.error_result != 0) {
+            appLog("bgft: task %d error_result=0x%08X transferred=%lu length=%lu", task, static_cast<unsigned>(info.error_result),
+                   info.transferred, info.length);
             errorCode = static_cast<std::uint32_t>(info.error_result);
             return InstallOutcome::Failed;
         }
@@ -212,15 +223,24 @@ InstallOutcome InstallService::install(const std::string& path, const std::strin
         state.transferred = info.transferred;
         state.length = info.length;
         if (progress) progress(state);
-        if (info.length > 0 && info.transferred >= info.length) break;
-        if (std::chrono::steady_clock::now() - lastChange > StallTimeout) return InstallOutcome::Stalled;
+        if (info.length > 0 && info.transferred >= info.length) {
+            appLog("bgft: task %d transfer complete: %lu of %lu bits=0x%X", task, info.transferred, info.length, info.bits);
+            break;
+        }
+        if (std::chrono::steady_clock::now() - lastChange > StallTimeout) {
+            appLog("bgft: task %d stalled at %lu of %lu", task, info.transferred, info.length);
+            return InstallOutcome::Stalled;
+        }
     }
 
     if (isApp) {
         // Confirm the title is registered before calling it installed.
         for (int attempt = 0; attempt < 40; ++attempt) {
             exists = 0;
-            if (sceAppInstUtilAppExists(titleId, &exists) == 0 && exists) return InstallOutcome::Installed;
+            if (sceAppInstUtilAppExists(titleId, &exists) == 0 && exists) {
+                appLog("bgft: %s registered after %d checks", titleId, attempt + 1);
+                return InstallOutcome::Installed;
+            }
             std::this_thread::sleep_for(PollInterval);
         }
         appLog("install %s: transfer finished but the title is not registered yet", path.c_str());

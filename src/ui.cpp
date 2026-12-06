@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include "fs.h"
+#include "log.h"
 
 #include <algorithm>
 #include <array>
@@ -452,6 +453,8 @@ bool Ui::icon(const std::string& path, int x, int y, int size) {
                 stbi_image_free(pixels);
             }
         }
+        appLog("ui: icon %s bytes=%zu decoded=%dx%d texture=%s%s%s", path.c_str(), bytes.size(), width, height,
+               texture ? "ok" : "FAILED", texture ? "" : " reason=", texture ? "" : (stbi_failure_reason() ? stbi_failure_reason() : "?"));
         found = iconCache.emplace(path, texture).first;
     }
     if (!found->second) return false;

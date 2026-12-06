@@ -13,7 +13,7 @@ An offline PlayStation 4 homebrew app for GoldHEN consoles that backs up install
 - **Restore:** finds backups on USB from this app or Itemzflow, groups packages by the Title ID in their headers, and installs the base game, the newest update and the add-ons in that order with one action.
 - **Install PKG:** browse USB folders, see each package's metadata, and install one or a queue.
 - **Honest progress:** queued, in progress, done, skipped and failed per item; bytes, speed and time left only from measured values; nothing is reported installed until the PS4 installer finishes.
-- **Safe by default:** one operation at a time; cancel only where safe; never uninstalls games; USB removal and full disks are reported clearly; a local log in `/data/PS4-FPKG-Backup-n-Restore/app.log`.
+- **Safe by default:** one operation at a time; cancel only where safe; never uninstalls games; USB removal and full disks are reported clearly; a detailed log in `/data/PS4-FPKG-Backup-n-Restore/app.log`, copied automatically to `PS4-FPKG-Backup-n-Restore/app.log` on the USB so you can read it on a PC.
 - **Offline:** no accounts, network requests, telemetry, covers or update checks.
 - Six interface languages (English default, Spanish, Portuguese, French, German, Italian). Settings persist and follow the console's Cross/Circle assignment by default.
 

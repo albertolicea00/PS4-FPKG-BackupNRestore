@@ -43,6 +43,20 @@ private:
     bool hasRate = false;
 };
 
+// Rate-limits progress lines in the log to one every five seconds.
+class ProgressLog {
+public:
+    bool due() {
+        const auto now = Clock::now();
+        if (now < next) return false;
+        next = now + std::chrono::seconds(5);
+        return true;
+    }
+
+private:
+    Clock::time_point next = Clock::now() + std::chrono::seconds(5);
+};
+
 std::string hex(std::uint32_t code) {
     char buffer[16];
     std::snprintf(buffer, sizeof(buffer), "0x%08X", code);
@@ -121,7 +135,12 @@ bool Coordinator::launch(OpKind kind, bool cancellable, std::vector<OpItem> item
         state.items = std::move(items);
     }
     cancel = false;
-    worker = std::thread(work);
+    appLog("operation: launching kind=%d with %zu items, cancellable=%d", static_cast<int>(kind), state.items.size(),
+           cancellable ? 1 : 0);
+    worker = std::thread([work] {
+        appLogSetThreadName("worker");
+        work();
+    });
     return true;
 }
 
@@ -208,9 +227,17 @@ void Coordinator::runBackup(const std::vector<GameEntry>& games, const std::stri
                 state.statusDetail.clear();
             }
             const std::uint64_t base = completed;
+            const unsigned long long jobStarted = appLogMillis();
+            ProgressLog progressLog;
+            appLog("backup: start %s: %s -> %s (%llu bytes, kind %d)", job.label.c_str(), job.source.c_str(),
+                   job.destination.c_str(), static_cast<unsigned long long>(job.size), static_cast<int>(job.kind));
             std::string detail;
             const CopyResult result = copyPackage(job, [&](std::uint64_t bytes) {
                 meter.sample(base + bytes);
+                if (progressLog.due())
+                    appLog("backup: %s copied=%llu of %llu, queue %llu of %llu, speed=%.0f B/s", job.label.c_str(),
+                           static_cast<unsigned long long>(bytes), static_cast<unsigned long long>(job.size),
+                           static_cast<unsigned long long>(base + bytes), static_cast<unsigned long long>(total), meter.value());
                 std::lock_guard<std::mutex> lock(mutex);
                 state.bytesDone = base + bytes;
                 state.percentKnown = state.bytesTotal > 0;
@@ -223,6 +250,8 @@ void Coordinator::runBackup(const std::vector<GameEntry>& games, const std::stri
                 return !cancel.load();
             }, detail);
             appLog("backup %s %s: result %d %s", game.titleId.c_str(), job.label.c_str(), static_cast<int>(result), detail.c_str());
+            appLog("backup: %s finished in %llu ms (%s -> %s, %llu bytes)", job.label.c_str(), appLogMillis() - jobStarted,
+                   job.source.c_str(), job.destination.c_str(), static_cast<unsigned long long>(job.size));
 
             if (result == CopyResult::Copied) {
                 completed += job.size;
@@ -296,6 +325,7 @@ void Coordinator::runDump(const DumpRequest& request) {
         state.status = TextId::MsgDumpRunning;
     }
     const DumpOutcome outcome = ::runDump(request, [this](int percent, const std::string& message) {
+        appLog("dump: progress %d%%: %s", percent, message.c_str());
         std::string line = message;
         const auto newline = line.find_last_of('\n');
         if (newline != std::string::npos) line = line.substr(newline + 1);
@@ -346,6 +376,9 @@ void Coordinator::runInstall(const std::vector<InstallRequest>& packages) {
         }
         setItem(item, ItemState::Running, TextId::MsgRegistering);
         RateMeter meter;
+        ProgressLog progressLog;
+        appLog("install: start %s kind=%s title_id=%s title='%s' size=%llu", request.path.c_str(), pkgKindName(info.kind),
+               info.titleId.c_str(), info.title.c_str(), static_cast<unsigned long long>(info.fileSize));
         meter.reset(0);
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -359,6 +392,11 @@ void Coordinator::runInstall(const std::vector<InstallRequest>& packages) {
             info.kind == PkgKind::App, info.kind == PkgKind::Patch || info.kind == PkgKind::AddOn,
             [&](const InstallProgress& progress) {
                 meter.sample(progress.transferred);
+                if (progressLog.due())
+                    appLog("install: %s transferred=%llu length=%llu (%llu%%) speed=%.0f B/s", request.path.c_str(),
+                           static_cast<unsigned long long>(progress.transferred), static_cast<unsigned long long>(progress.length),
+                           progress.length ? static_cast<unsigned long long>(progress.transferred * 100 / progress.length) : 0ULL,
+                           meter.value());
                 std::lock_guard<std::mutex> lock(mutex);
                 state.status = TextId::MsgInstalling;
                 state.items[i].message = TextId::MsgInstalling;

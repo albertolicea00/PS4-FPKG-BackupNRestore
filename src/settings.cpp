@@ -78,6 +78,7 @@ bool saveSettings(const Settings& settings) {
         settings.showSafeArea ? 1 : 0, settings.showButtonHints ? 1 : 0, confirm,
         static_cast<int>(settings.language), settings.destinationUsb);
     const bool closed = std::fclose(file) == 0;
+    appLog("settings: writing %s (written=%d closed=%d)", target.c_str(), written, closed ? 1 : 0);
     if (written <= 0 || !closed || std::rename(temporary.c_str(), target.c_str()) != 0) {
         std::remove(temporary.c_str());
         appLog("settings: save failed");

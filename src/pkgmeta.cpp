@@ -45,7 +45,7 @@ int number(const std::string& value, std::size_t& index) {
 }
 }
 
-bool readPkgInfo(const std::string& path, PkgInfo& out, std::string& error) {
+static bool readPkgInfoImpl(const std::string& path, PkgInfo& out, std::string& error) {
     out = PkgInfo{};
     out.path = path;
     if (!fs::fileSize(path, out.fileSize)) {
@@ -151,4 +151,20 @@ int compareVersions(const std::string& left, const std::string& right) {
         while (b < right.size() && (right[b] < '0' || right[b] > '9')) ++b;
     }
     return 0;
+}
+
+bool readPkgInfo(const std::string& path, PkgInfo& out, std::string& error) {
+    const bool ok = readPkgInfoImpl(path, out, error);
+    if (!ok) {
+        appLog("pkg: %s rejected: %s (file=%llu bytes)", path.c_str(), error.c_str(),
+               static_cast<unsigned long long>(out.fileSize));
+        return false;
+    }
+    appLog("pkg: %s ok: content=%s title_id=%s category=%s kind=%s title='%s' app_ver=%s version=%s fpkg=%d "
+           "sfo=%d content_type=0x%08X flags=0x%08X file=%llu field430=%llu",
+           path.c_str(), out.contentId.c_str(), out.titleId.c_str(), out.category.c_str(), pkgKindName(out.kind),
+           out.title.c_str(), out.appVersion.c_str(), out.version.c_str(), out.fpkg ? 1 : 0, out.hasSfo ? 1 : 0,
+           out.contentType, out.contentFlags, static_cast<unsigned long long>(out.fileSize),
+           static_cast<unsigned long long>(out.packageSize));
+    return true;
 }

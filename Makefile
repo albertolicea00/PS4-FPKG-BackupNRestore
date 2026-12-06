@@ -63,7 +63,7 @@ SAMPLE := $(TOOLCHAIN)/samples/SDL2
 RIGHT_SPRX ?= $(SAMPLE)/sce_sys/about/right.sprx
 MODULE_DIR ?= $(SAMPLE)/sce_module
 
-COMMON_CXXFLAGS := -std=c++17 -O2 -Wall -Wextra
+COMMON_CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -DAPP_VERSION=\"$(VERSION)\"
 PS4_TARGET := --target=x86_64-pc-freebsd12-elf -fPIC -funwind-tables
 PS4_CXXFLAGS := $(COMMON_CXXFLAGS) $(PS4_TARGET) -DPS4_BUILD -DDS4_PS4 -D_GNU_SOURCE -isysroot "$(TOOLCHAIN)" \
 	-isystem "$(TOOLCHAIN)/include/c++/v1" -isystem "$(PS4_PORTLIBS)/include" \

@@ -69,7 +69,7 @@ The main thread never blocks on a long operation. The worker writes progress int
 | Cancel only where safe | Backup: between 4 MB chunks (partial file removed). Install/restore: before the next package; the running BGFT task is never stopped. Dump: not cancellable |
 | No fabricated progress | Percentages, speed and ETA come from measured bytes; speed needs 2 s of samples; libdumper's own percentage is shown as reported |
 | Offline | No network code is linked. The only socket call is `socketpair(AF_UNIX)` in `jb.prx` (local) |
-| Local diagnostics | `/data/PS4-FPKG-Backup-n-Restore/app.log`, every operation step, thread-safe |
+| Local diagnostics | `/data/PS4-FPKG-Backup-n-Restore/app.log`, mirrored to `<usb>/PS4-FPKG-Backup-n-Restore/app.log` on the destination USB. Every line has a timestamp and thread; it records firmware and system details, path access, every input and screen change, USB kernel data, each package read, every copy and BGFT call, frame timings every 5 s, and close or crash signals |
 
 ## Desktop development mode
 

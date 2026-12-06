@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <cerrno>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -23,6 +24,7 @@
 // OpenOrbis declares sceLncUtilLaunchApp and LncAppParam (same layout as
 // Itemzflow utils.h); sceLncUtilGetAppId is declared as in Itemzflow utils.h.
 extern "C" int sceLncUtilGetAppId(const char* tid);
+extern "C" int sysctlbyname(const char* name, void* oldp, size_t* oldlenp, const void* newp, size_t newlen);
 #endif
 
 namespace platform {
@@ -54,11 +56,22 @@ std::atomic<bool> exiting{false};
 // off. Itemzflow does the same in sig_handler.cpp (SIG_Handler → Exit_Success):
 // rejail, then leave through sceSystemServiceLoadExec("exit").
 // Only async-signal-safe work here: no logging (the log mutex may be held).
-void exitSignal(int) {
+void exitSignal(int signal) {
     if (exiting.exchange(true)) return;
-    if (jailbreakActive && rejailFunction) rejailFunction();
+    char message[96] = "SIGNAL xx received: rejailing and exiting\n";
+    message[7] = static_cast<char>('0' + (signal / 10) % 10);
+    message[8] = static_cast<char>('0' + signal % 10);
+    appLogFromSignal(message);
+    if (jailbreakActive && rejailFunction) {
+        const int result = rejailFunction();
+        appLogFromSignal(result == 0 ? "SIGNAL rejail ok\n" : "SIGNAL rejail returned an error\n");
+    } else {
+        appLogFromSignal("SIGNAL no jailbreak to undo\n");
+    }
     jailbreakActive = false;
+    appLogFromSignal("SIGNAL calling sceSystemServiceLoadExec(exit)\n");
     sceSystemServiceLoadExec("exit", nullptr);
+    appLogFromSignal("SIGNAL LoadExec returned; _exit\n");
     _exit(0);
 }
 
@@ -79,7 +92,9 @@ bool init(std::string& error) {
 #ifdef PS4_BUILD
     // Same mechanism as Itemzflow main.cpp: load jb.prx and call jailbreak_me().
     const char* prx = "/app0/assets/jb.prx";
+    appLog("jailbreak: uid before=%d", static_cast<int>(getuid()));
     const int module = static_cast<int>(sceKernelLoadStartModule(prx, 0, nullptr, 0, nullptr, nullptr));
+    appLog("jailbreak: sceKernelLoadStartModule(%s) = 0x%08X", prx, static_cast<unsigned>(module));
     if (module < 0) {
         char buffer[96];
         std::snprintf(buffer, sizeof(buffer), "Unable to load %s (0x%08X)", prx, static_cast<unsigned>(module));
@@ -93,7 +108,9 @@ bool init(std::string& error) {
         return false;
     }
     if (sceKernelDlsym(module, "rejail_multi", &rejail) >= 0) rejailFunction = reinterpret_cast<int (*)(void)>(rejail);
+    appLog("jailbreak: jailbreak_me=%p rejail_multi=%p", jailbreak, rejail);
     const int result = reinterpret_cast<int (*)(void)>(jailbreak)();
+    appLog("jailbreak: jailbreak_me() = %d, uid after=%d", result, static_cast<int>(getuid()));
     if (result != 0) {
         error = "jailbreak_me failed; GoldHEN must be running";
         return false;
@@ -115,9 +132,10 @@ void shutdown() {
         sceAppInstUtilTerminate();
         appInstInitialized = false;
     }
+    appLog("shutdown: jailbroken=%d rejail=%s", jailbreakActive ? 1 : 0, rejailFunction ? "yes" : "no");
     if (jailbreakActive && rejailFunction) {
-        rejailFunction();
-        appLog("process rejailed");
+        const int result = rejailFunction();
+        appLog("shutdown: rejail_multi() = %d", result);
     }
 #endif
     jailbreakActive = false;
@@ -189,10 +207,46 @@ bool usbMounted(int index, bool verbose) {
 int systemConfirmButton() {
 #ifdef PS4_BUILD
     int32_t value = -1;
-    if (sceSystemServiceParamGetInt(ORBIS_SYSTEM_SERVICE_PARAM_ID_ENTER_BUTTON_ASSIGN, &value) != 0) return -1;
+    const int result = sceSystemServiceParamGetInt(ORBIS_SYSTEM_SERVICE_PARAM_ID_ENTER_BUTTON_ASSIGN, &value);
+    appLog("system: enter button assign result=0x%08X value=%d", static_cast<unsigned>(result), value);
+    if (result != 0) return -1;
     return value == ORBIS_SYSTEM_PARAM_ENTER_BUTTON_ASSIGN_CROSS ? 1 : 0;
 #else
     return -1;
+#endif
+}
+
+void logSystemInfo() {
+#ifdef PS4_BUILD
+    OrbisKernelSwVersion version{};
+    version.Size = sizeof(version);
+    const int swResult = sceKernelGetSystemSwVersion(&version);
+    appLog("system: sw version result=0x%08X string='%.28s' value=0x%08X", static_cast<unsigned>(swResult),
+           version.VersionString, version.Version);
+    uint32_t lowerLimit = 0;
+    size_t length = sizeof(lowerLimit);
+    const int sysctlResult = sysctlbyname("machdep.lower_limit_upd_version", &lowerLimit, &length, nullptr, 0);
+    appLog("system: machdep.lower_limit_upd_version result=%d value=0x%08X (Itemzflow's firmware source)",
+           sysctlResult, lowerLimit);
+    int32_t language = -1;
+    const int languageResult = sceSystemServiceParamGetInt(1 /* language */, &language);
+    appLog("system: language param result=0x%08X value=%d", static_cast<unsigned>(languageResult), language);
+    int32_t user = -1;
+    const int userResult = sceUserServiceGetForegroundUser(&user);
+    appLog("system: foreground user result=0x%08X id=0x%08X", static_cast<unsigned>(userResult), user);
+    appLog("system: pid=%d uid=%d gid=%d", static_cast<int>(getpid()), static_cast<int>(getuid()), static_cast<int>(getgid()));
+    const char* probes[] = {"/user/app", "/mnt/ext0/user/app", "/mnt/ext1/user/app", "/user/patch", "/user/addcont",
+                            "/system_data/priv/mms/addcont.db", "/system_data/priv/appmeta", "/user/appmeta",
+                            "/mnt/sandbox/pfsmnt", "/data", "/mnt", "/app0/assets/jb.prx", "/app0/assets/dumper-lang.ini"};
+    for (const char* probe : probes) {
+        struct stat info{};
+        const int result = stat(probe, &info);
+        appLog("system: stat %s -> %d (errno %d) mode=0%o size=%lld dev=%llu", probe, result, result ? errno : 0,
+               result ? 0u : static_cast<unsigned>(info.st_mode), result ? 0LL : static_cast<long long>(info.st_size),
+               result ? 0ULL : static_cast<unsigned long long>(info.st_dev));
+    }
+#else
+    appLog("system: desktop build, FPKG_SIM_ROOT=%s", std::getenv("FPKG_SIM_ROOT") ? std::getenv("FPKG_SIM_ROOT") : "(unset)");
 #endif
 }
 
@@ -297,6 +351,8 @@ unsigned int launchTitle(const std::string& titleId) {
 bool titleIsRunning(const std::string& titleId) {
 #ifdef PS4_BUILD
     const int bigApp = sceSystemServiceGetAppIdOfBigApp();
+    appLog("titleIsRunning(%s): big app id=0x%08X lnc app id=0x%08X", titleId.c_str(), static_cast<unsigned>(bigApp),
+           static_cast<unsigned>(sceLncUtilGetAppId(titleId.c_str())));
     if ((bigApp & ~0xFFFFFF) != 0x60000000) return false;
     return sceLncUtilGetAppId(titleId.c_str()) == bigApp;
 #else
@@ -315,6 +371,7 @@ bool appExists(const std::string& titleId, bool& exists) {
         return false;
     }
     exists = flag != 0;
+    appLog("appExists(%s) = %d", titleId.c_str(), exists ? 1 : 0);
     return true;
 #else
     exists = fs::isDirectory(path("/user/app/" + titleId));
