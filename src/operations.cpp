@@ -182,6 +182,7 @@ bool Coordinator::startBackup(std::vector<GameEntry> games, std::string usbRoot,
 }
 
 void Coordinator::runBackup(const std::vector<GameEntry>& games, const std::string& usbRoot, int usbIndex) {
+    platform::JailbreakScope privileged;
     appLog("backup: %zu games to %s", games.size(), usbRoot.c_str());
     std::vector<std::vector<CopyJob>> plans;
     std::uint64_t total = 0;
@@ -317,6 +318,7 @@ bool Coordinator::startDump(DumpRequest request) {
 }
 
 void Coordinator::runDump(const DumpRequest& request) {
+    platform::JailbreakScope privileged;
     setItem(0, ItemState::Running, TextId::MsgDumpRunning);
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -359,6 +361,7 @@ bool Coordinator::startInstall(std::vector<InstallRequest> packages, OpKind kind
 }
 
 void Coordinator::runInstall(const std::vector<InstallRequest>& packages) {
+    platform::JailbreakScope privileged;
     InstallService service;
     for (std::size_t i = 0; i < packages.size(); ++i) {
         if (cancel) {

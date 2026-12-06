@@ -2,6 +2,7 @@
 
 #include "fs.h"
 #include "log.h"
+#include "platform.h"
 
 #include <algorithm>
 #include <array>
@@ -437,6 +438,7 @@ bool Ui::icon(const std::string& path, int x, int y, int size) {
     auto found = iconCache.find(path);
     if (found == iconCache.end()) {
         SDL_Texture* texture = nullptr;
+        platform::JailbreakScope privileged;
         std::ifstream file(path, std::ios::binary);
         std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         int width = 0, height = 0, channels = 0;
@@ -790,8 +792,12 @@ void Ui::installer(AppState& state) {
     if (!browser.marked.empty()) {
         std::uint64_t bytes = 0;
         for (const auto& path : browser.marked) {
-            std::uint64_t size = 0;
-            if (fs::fileSize(path, size)) bytes += size;
+            // No disk access per frame: sizes come from the folder listing or the metadata cache.
+            const auto entry = std::find_if(browser.entries.begin(), browser.entries.end(),
+                [&](const BrowserEntry& item) { return item.path == path; });
+            if (entry != browser.entries.end()) bytes += entry->size;
+            else if (const auto meta = browser.meta.find(path); meta != browser.meta.end() && meta->second.ok)
+                bytes += meta->second.info.fileSize;
         }
         rightText(Right, 190, format(tr(language, TextId::SelectedPkgFmt), {std::to_string(browser.marked.size()),
                   fs::formatBytes(bytes)}), FontSize::Body, White);

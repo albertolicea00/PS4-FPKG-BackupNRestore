@@ -35,7 +35,7 @@ enum class TextId {
     MetaVersion, MetaSize, MetaContentId, MetaPackage, MetaUnreadable, SelectedPkgFmt,
     // Menus
     MenuTitle, MenuBackupSelected, MenuBackupFocused, MenuDump, MenuSelectAll, MenuClearSelection,
-    MenuRescan, MenuHelp, MenuCancel, MenuInstallSelected, MenuInstallFocused, MenuRestoreGame,
+    MenuRescan, MenuHelp, MenuExit, MenuCancel, MenuInstallSelected, MenuInstallFocused, MenuRestoreGame,
     DumpAll, DumpBase, DumpPatch, DumpAddOns, DumpRemaster,
     // Dialogs
     DlgContinue, DlgCancel, DlgOk, DlgBackupTitle, DlgBackupBody, DlgNoSpace, DlgDumpTitle, DlgDumpBody,

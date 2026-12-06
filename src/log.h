@@ -39,6 +39,8 @@ inline const auto appLogStart = std::chrono::steady_clock::now();
 // Raw descriptor of the main log, readable from a signal handler.
 inline std::atomic<int> appLogFd{-1};
 constexpr std::size_t AppLogMaxQueued = 20000;
+// Set by the platform layer: opening files on USB may need escalated rights.
+inline void (*appLogPrivilegeHook)(bool enter) = nullptr;
 
 inline void appLogSetThreadName(const char* name) { appLogThreadName = name; }
 
@@ -117,6 +119,7 @@ inline void appLogOpen() {
     appLogStopping = false;
     appLogRunning = true;
     appLogWriter = std::thread([] {
+        appLogSetThreadName("log-writer");
         while (!appLogStopping) {
             {
                 std::unique_lock<std::mutex> lock(appLogQueueMutex);
@@ -198,8 +201,10 @@ inline void appLogApplyMirror() {
     }
     appLogMirrorPath.clear();
     if (target.empty()) return;
+    if (appLogPrivilegeHook) appLogPrivilegeHook(true);
     mkdir(target.substr(0, target.find_last_of('/')).c_str(), 0777);
     FILE* out = std::fopen(target.c_str(), "wb");
+    if (appLogPrivilegeHook) appLogPrivilegeHook(false);
     if (!out) return;
     if (appLogFile) std::fflush(appLogFile);
     if (FILE* in = std::fopen(appLogMainPath.c_str(), "rb")) {

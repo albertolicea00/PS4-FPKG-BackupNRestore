@@ -22,6 +22,7 @@ const UsbDevice* StorageSnapshot::destination(int preferred) const {
 }
 
 unsigned usbMountMask() {
+    platform::JailbreakScope privileged;
     unsigned mask = 0;
     for (int i = 0; i < platform::UsbSlots; ++i)
         if (platform::usbMounted(i)) mask |= 1u << i;
@@ -29,6 +30,7 @@ unsigned usbMountMask() {
 }
 
 StorageSnapshot scanStorage() {
+    platform::JailbreakScope privileged;
     StorageSnapshot snapshot;
     for (int i = 0; i < platform::UsbSlots; ++i) {
         if (!platform::usbMounted(i, true)) continue;

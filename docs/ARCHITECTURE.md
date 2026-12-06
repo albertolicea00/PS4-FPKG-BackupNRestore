@@ -17,7 +17,7 @@ C++17, SDL2 and SDL2_ttf on OpenOrbis, with a desktop build of the same sources 
 | Package metadata | `src/pkgmeta.*`, `src/sfo.*`, `src/upstream/itemzflow_sfo.hpp` | PKG header, entry table and embedded `param.sfo` |
 | Catalog | `src/catalog.*` | Installed titles, update, add-ons, icon, sizes, FPKG flag |
 | Storage | `src/storage.*`, `src/fs.*` | USB slots 0–7, capacity, write probe, destination choice |
-| Platform | `src/platform.*`, `third_party/itemzflow/jailbreak-prx` | Jailbreak, event flags, launcher, add-on database, system button assignment; desktop simulation through `FPKG_SIM_ROOT` |
+| Platform | `src/platform.*`, `third_party/itemzflow/jailbreak-prx` | Scoped jailbreak (`JailbreakScope`, ADR 0003), exit through the launcher, event flags, launcher, add-on database, system button assignment; desktop simulation through `FPKG_SIM_ROOT` |
 | Settings | `src/settings.*` | `/data/PS4-FPKG-Backup-n-Restore/settings.ini`, written atomically |
 | Input | `src/pad.*` | DualShock 4 backend from DS4Health |
 

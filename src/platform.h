@@ -14,6 +14,20 @@ constexpr int UsbSlots = 8;
 // write to USB. Returns false and fills error when it is unavailable.
 bool init(std::string& error);
 void shutdown();
+// Leaves through the system launcher (PS4); the clean way to close the app.
+void exitToSystem();
+
+// Escalated credentials only while an instance exists (nestable, any thread).
+// Everything that reads console paths or USB storage runs inside one.
+class JailbreakScope {
+public:
+    JailbreakScope();
+    ~JailbreakScope();
+    JailbreakScope(const JailbreakScope&) = delete;
+    JailbreakScope& operator=(const JailbreakScope&) = delete;
+};
+void enterPrivileged();
+void leavePrivileged();
 bool jailbroken();
 
 // Maps an absolute console path. On PS4 this is the identity; on desktop it

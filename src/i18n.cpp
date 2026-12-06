@@ -102,6 +102,7 @@ constexpr Entry Entries[] = {
     {TextId::MenuClearSelection, {"Clear marks", "Quitar marcas", "Limpar marcações", "Effacer les marques", "Markierungen entfernen", "Rimuovi contrassegni"}},
     {TextId::MenuRescan, {"Scan again", "Volver a buscar", "Buscar de novo", "Rechercher à nouveau", "Erneut suchen", "Cerca di nuovo"}},
     {TextId::MenuHelp, {"Controller guide", "Guía del mando", "Guia do controle", "Guide de la manette", "Controllerhilfe", "Guida controller"}},
+    {TextId::MenuExit, {"Exit app", "Salir de la app", "Sair do app", "Quitter l’app", "App beenden", "Esci dall’app"}},
     {TextId::MenuCancel, {"Cancel operation", "Cancelar operación", "Cancelar operação", "Annuler l’opération", "Vorgang abbrechen", "Annulla operazione"}},
     {TextId::MenuInstallSelected, {"Install marked packages", "Instalar paquetes marcados", "Instalar pacotes marcados", "Installer les paquets marqués", "Markierte Pakete installieren", "Installa i pacchetti contrassegnati"}},
     {TextId::MenuInstallFocused, {"Install this package", "Instalar este paquete", "Instalar este pacote", "Installer ce paquet", "Dieses Paket installieren", "Installa questo pacchetto"}},

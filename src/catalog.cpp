@@ -140,6 +140,7 @@ std::uint64_t GameEntry::totalSize() const {
 
 CatalogSnapshot scanInstalledGames() {
     CatalogSnapshot snapshot;
+    platform::JailbreakScope privileged;
     const unsigned long long started = appLogMillis();
     appLog("catalog: scan start");
     platform::loadDlcDatabase();

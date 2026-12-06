@@ -29,8 +29,14 @@ extern "C" int sysctlbyname(const char* name, void* oldp, size_t* oldlenp, const
 
 namespace platform {
 namespace {
-bool jailbreakActive = false;
+// True while the process runs with escalated credentials. Read by the signal
+// handler, so atomic.
+std::atomic<bool> jailbreakActive{false};
+bool consoleAccessAvailable = false;
+std::mutex privilegeMutex;
+int privilegeDepth = 0;
 #ifdef PS4_BUILD
+int (*jailbreakFunction)(void) = nullptr;
 int (*rejailFunction)(void) = nullptr;
 bool appInstInitialized = false;
 
@@ -88,6 +94,37 @@ void installExitHandlers() {
 }
 #endif
 
+// Credentials are per process, so nested scopes on any thread share one
+// counter: the first entry jailbreaks, the last exit rejails. Outside every
+// scope the app runs in its normal sandbox, which is what the system expects
+// when it closes the app (see docs/decisions/0003-scoped-jailbreak.md).
+void enterPrivileged() {
+    std::lock_guard<std::mutex> lock(privilegeMutex);
+    if (privilegeDepth++ > 0) return;
+#ifdef PS4_BUILD
+    if (!jailbreakFunction) return;
+    const int result = jailbreakFunction();
+    jailbreakActive = result == 0;
+    if (std::strcmp(appLogThreadName, "usb-watch") != 0)
+        appLog("privilege: jailbreak on (%s) = %d", appLogThreadName, result);
+#endif
+}
+
+void leavePrivileged() {
+    std::lock_guard<std::mutex> lock(privilegeMutex);
+    if (privilegeDepth == 0 || --privilegeDepth > 0) return;
+#ifdef PS4_BUILD
+    if (!jailbreakActive || !rejailFunction) return;
+    const int result = rejailFunction();
+    jailbreakActive = false;
+    if (std::strcmp(appLogThreadName, "usb-watch") != 0)
+        appLog("privilege: jailbreak off (%s) = %d", appLogThreadName, result);
+#endif
+}
+
+JailbreakScope::JailbreakScope() { enterPrivileged(); }
+JailbreakScope::~JailbreakScope() { leavePrivileged(); }
+
 bool init(std::string& error) {
 #ifdef PS4_BUILD
     // Same mechanism as Itemzflow main.cpp: load jb.prx and call jailbreak_me().
@@ -109,19 +146,30 @@ bool init(std::string& error) {
     }
     if (sceKernelDlsym(module, "rejail_multi", &rejail) >= 0) rejailFunction = reinterpret_cast<int (*)(void)>(rejail);
     appLog("jailbreak: jailbreak_me=%p rejail_multi=%p", jailbreak, rejail);
+    if (!rejailFunction) {
+        // Without rejail the app could not return to its sandbox before closing.
+        error = "rejail_multi symbol missing from jb.prx";
+        return false;
+    }
+    installExitHandlers();
+    // Check once that escalation works, then return to the sandbox right away.
     const int result = reinterpret_cast<int (*)(void)>(jailbreak)();
-    appLog("jailbreak: jailbreak_me() = %d, uid after=%d", result, static_cast<int>(getuid()));
+    appLog("jailbreak: test jailbreak_me() = %d, uid during=%d", result, static_cast<int>(getuid()));
     if (result != 0) {
         error = "jailbreak_me failed; GoldHEN must be running";
         return false;
     }
-    jailbreakActive = true;
-    installExitHandlers();
-    appLog("jailbreak active; exit handlers installed (rejail=%s)", rejailFunction ? "yes" : "no");
+    const int rejailed = rejailFunction();
+    appLog("jailbreak: test rejail_multi() = %d, uid after=%d", rejailed, static_cast<int>(getuid()));
+    jailbreakFunction = reinterpret_cast<int (*)(void)>(jailbreak);
+    consoleAccessAvailable = true;
+    // The log mirror opens files on the USB from its own thread.
+    appLogPrivilegeHook = [](bool enter) { enter ? enterPrivileged() : leavePrivileged(); };
+    appLog("jailbreak: available; used only inside JailbreakScope, exit handlers installed");
     return true;
 #else
     (void)error;
-    jailbreakActive = true;
+    consoleAccessAvailable = true;
     return true;
 #endif
 }
@@ -132,13 +180,25 @@ void shutdown() {
         sceAppInstUtilTerminate();
         appInstInitialized = false;
     }
-    appLog("shutdown: jailbroken=%d rejail=%s", jailbreakActive ? 1 : 0, rejailFunction ? "yes" : "no");
+    std::lock_guard<std::mutex> lock(privilegeMutex);
+    appLog("shutdown: jailbroken=%d depth=%d", jailbreakActive ? 1 : 0, privilegeDepth);
     if (jailbreakActive && rejailFunction) {
         const int result = rejailFunction();
         appLog("shutdown: rejail_multi() = %d", result);
     }
+    privilegeDepth = 0;
 #endif
     jailbreakActive = false;
+}
+
+void exitToSystem() {
+#ifdef PS4_BUILD
+    // The clean way out: Remote PKG Installer v3.53 and Itemzflow both leave
+    // through LoadExec("exit") so the launcher can unmount /app0 itself.
+    if (jailbreakActive && rejailFunction) rejailFunction();
+    jailbreakActive = false;
+    sceSystemServiceLoadExec("exit", nullptr);
+#endif
 }
 
 bool jailbroken() { return jailbreakActive; }
@@ -238,12 +298,19 @@ void logSystemInfo() {
     const char* probes[] = {"/user/app", "/mnt/ext0/user/app", "/mnt/ext1/user/app", "/user/patch", "/user/addcont",
                             "/system_data/priv/mms/addcont.db", "/system_data/priv/appmeta", "/user/appmeta",
                             "/mnt/sandbox/pfsmnt", "/data", "/mnt", "/app0/assets/jb.prx", "/app0/assets/dumper-lang.ini"};
-    for (const char* probe : probes) {
-        struct stat info{};
-        const int result = stat(probe, &info);
-        appLog("system: stat %s -> %d (errno %d) mode=0%o size=%lld dev=%llu", probe, result, result ? errno : 0,
-               result ? 0u : static_cast<unsigned>(info.st_mode), result ? 0LL : static_cast<long long>(info.st_size),
-               result ? 0ULL : static_cast<unsigned long long>(info.st_dev));
+    // Probe each path in the normal sandbox and with escalated rights, so the
+    // log shows exactly which features need the jailbreak.
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass == 1) enterPrivileged();
+        for (const char* probe : probes) {
+            struct stat info{};
+            const int result = stat(probe, &info);
+            appLog("system: [%s] stat %s -> %d (errno %d) mode=0%o size=%lld dev=%llu", pass ? "jailbroken" : "sandbox",
+                   probe, result, result ? errno : 0, result ? 0u : static_cast<unsigned>(info.st_mode),
+                   result ? 0LL : static_cast<long long>(info.st_size),
+                   result ? 0ULL : static_cast<unsigned long long>(info.st_dev));
+        }
+        if (pass == 1) leavePrivileged();
     }
 #else
     appLog("system: desktop build, FPKG_SIM_ROOT=%s", std::getenv("FPKG_SIM_ROOT") ? std::getenv("FPKG_SIM_ROOT") : "(unset)");

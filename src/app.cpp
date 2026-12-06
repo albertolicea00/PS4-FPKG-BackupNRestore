@@ -85,6 +85,7 @@ const char* menuName(MenuCommand command) {
         case MenuCommand::ClearMarks: return "ClearMarks";
         case MenuCommand::Rescan: return "Rescan";
         case MenuCommand::Help: return "Help";
+        case MenuCommand::Exit: return "Exit";
         case MenuCommand::CancelOperation: return "CancelOperation";
         case MenuCommand::InstallMarked: return "InstallMarked";
         case MenuCommand::InstallFocused: return "InstallFocused";
@@ -149,6 +150,7 @@ std::vector<GameEntry> markedGames(const AppState& state) {
 }
 
 void requestBackup(AppState& state, std::vector<GameEntry> games) {
+    platform::JailbreakScope privileged;
     const Language language = state.settings.language;
     if (games.empty()) {
         info(state, tr(language, TextId::PageBackupTitle), tr(language, TextId::DlgNothingSelected));
@@ -182,6 +184,7 @@ void requestBackup(AppState& state, std::vector<GameEntry> games) {
 }
 
 void requestDump(AppState& state, DumpMode mode) {
+    platform::JailbreakScope privileged;
     appLog("dump: request mode=%d focus=%d", static_cast<int>(mode), state.focus);
     const Language language = state.settings.language;
     if (state.catalog.games.empty()) return;
@@ -373,6 +376,7 @@ void openPageMenu(AppState& state) {
             break;
     }
     items.push_back({TextId::MenuHelp, MenuCommand::Help});
+    items.push_back({TextId::MenuExit, MenuCommand::Exit});
     openMenu(state, std::move(items));
 }
 
@@ -422,6 +426,12 @@ void runMenu(AppState& state, Coordinator& coordinator, MenuCommand command) {
             }
             break;
         case MenuCommand::Help: state.showHelp = true; break;
+        case MenuCommand::Exit:
+            // Leaving from inside the app rejails and exits through the launcher,
+            // the safe alternative to closing from the system menu.
+            appLog("ui: exit requested from the menu");
+            state.running = false;
+            break;
         case MenuCommand::CancelOperation: {
             const Language language = state.settings.language;
             const bool copy = state.op.kind == OpKind::Backup;
@@ -459,7 +469,10 @@ void acceptDialog(AppState& state, Coordinator& coordinator) {
             started = coordinator.startDump(dialog.dump);
             break;
         case DialogKind::ConfirmLaunch: {
-            const unsigned int error = platform::launchTitle(dialog.dump.titleId);
+            const unsigned int error = [&] {
+                platform::JailbreakScope privileged;
+                return platform::launchTitle(dialog.dump.titleId);
+            }();
             if (error != 0) {
                 char code[16];
                 std::snprintf(code, sizeof(code), "0x%08X", error);
@@ -563,6 +576,7 @@ void applyStorage(AppState& state, StorageSnapshot storage) {
 }
 
 void refreshBrowser(AppState& state) {
+    platform::JailbreakScope privileged;
     appLog("browser: refresh device=%d path=%s", state.browser.device, state.browser.path.c_str());
     Browser& browser = state.browser;
     browser.entries.clear();
@@ -610,6 +624,7 @@ const PkgMetaCache& browserMeta(AppState& state, const std::string& path) {
     auto found = state.browser.meta.find(path);
     if (found != state.browser.meta.end()) return found->second;
     PkgMetaCache entry;
+    platform::JailbreakScope privileged;
     entry.ok = readPkgInfo(path, entry.info, entry.error);
     return state.browser.meta.emplace(path, std::move(entry)).first->second;
 }

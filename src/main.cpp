@@ -418,7 +418,8 @@ int main(int, char**) {
     const int result = run();
     appLog("main loop ended, result=%d", result);
     platform::shutdown();
-    appLog("shutdown; result=%d", result);
+    appLog("shutdown; result=%d; leaving through the system launcher", result);
     appLogClose();
+    platform::exitToSystem();
     return result;
 }

@@ -21,7 +21,7 @@ enum class Action {
 };
 
 enum class MenuCommand {
-    BackupMarked, BackupFocused, DumpMenu, MarkAll, ClearMarks, Rescan, Help, CancelOperation,
+    BackupMarked, BackupFocused, DumpMenu, MarkAll, ClearMarks, Rescan, Help, Exit, CancelOperation,
     InstallMarked, InstallFocused, RestoreGame,
     DumpAll, DumpBase, DumpPatch, DumpAddOns, DumpRemaster
 };

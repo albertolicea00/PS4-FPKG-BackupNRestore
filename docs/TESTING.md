@@ -34,6 +34,8 @@ Record the firmware, GoldHEN version, USB file system and result for each row. N
 | # | Scenario | Expected |
 | --- | --- | --- |
 | 1 | Install the `.pkg`, launch | Home screen; controller works; fonts render; safe area correct on the TV |
+| 2a | Close from the PS4 menu while idle on any screen | App closes; console stays responsive; log shows no jailbreak active |
+| 2b | Triangle → Exit app | App closes cleanly; log ends with "leaving through the system launcher" |
 | 2 | Start without GoldHEN active | Home shows "Console access unavailable"; no crash |
 | 3 | Backup screen | All installed games (internal, ext0, ext1) with icon, size, update, add-ons, FPKG tag |
 | 4 | Back up one FPKG with update and two add-ons to exFAT USB | Folder `<TitleID>/` with `_base`, `_patch` and named add-on files; sizes equal the installed files; no `.part` left |

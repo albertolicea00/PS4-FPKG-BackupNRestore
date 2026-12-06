@@ -2,6 +2,7 @@
 
 #include "fs.h"
 #include "log.h"
+#include "platform.h"
 
 #include <algorithm>
 #include <map>
@@ -81,6 +82,7 @@ void planGroup(BackupGroup& group) {
 }
 
 RestoreScan scanBackups(const StorageSnapshot& storage) {
+    platform::JailbreakScope privileged;
     RestoreScan scan;
     std::map<std::string, BackupGroup> groups;
     for (const auto& device : storage.devices) {
