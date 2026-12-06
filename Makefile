@@ -13,7 +13,7 @@ WINDOWS_EXPORT_DIR ?= /mnt/c/Users/albertolicea00/Downloads/PS4-FPKG-Backup-n-Re
 # Application sources shared by the PS4 and desktop builds.
 SOURCES := src/main.cpp src/app.cpp src/ui.cpp src/pad.cpp src/catalog.cpp src/i18n.cpp \
 	src/fs.cpp src/sfo.cpp src/pkgmeta.cpp src/platform.cpp src/storage.cpp src/settings.cpp \
-	src/backup.cpp src/restore.cpp src/installer.cpp src/dump_adapter.cpp src/operations.cpp \
+	src/backup.cpp src/restore.cpp src/installer.cpp src/dump_adapter.cpp src/operations.cpp src/help_content.cpp \
 	src/stb_image_impl.cpp
 HEADERS := $(wildcard src/*.h src/upstream/*.hpp) third_party/stb/stb_image.h
 

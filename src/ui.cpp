@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include "fs.h"
+#include "help_content.h"
 #include "log.h"
 #include "platform.h"
 
@@ -54,14 +55,24 @@ const char* pageTitle(Page page, Language language) {
         case Page::Installer: return tr(language, TextId::PageInstallerTitle);
         case Page::Settings: return tr(language, TextId::PageSettingsTitle);
         case Page::Home: return tr(language, TextId::PageHomeTitle);
+        case Page::Info: return tr(language, TextId::Info);
     }
     return "";
 }
 
 std::string upper(const char* value) {
     std::string result(value);
-    for (char& c : result)
-        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        const auto c = static_cast<unsigned char>(result[i]);
+        if (c >= 'a' && c <= 'z') {
+            result[i] = static_cast<char>(c - 'a' + 'A');
+        } else if (c == 0xC3 && i + 1 < result.size()) {
+            // UTF-8 Latin-1 letters à..þ (except ÷) map to À..Þ by clearing 0x20.
+            const auto next = static_cast<unsigned char>(result[i + 1]);
+            if (next >= 0xA0 && next <= 0xBE && next != 0xB7) result[i + 1] = static_cast<char>(next - 0x20);
+            ++i;
+        }
+    }
     return result;
 }
 
@@ -523,7 +534,11 @@ void Ui::footer(const AppState& state) {
     const Glyph confirm = state.crossConfirms ? Glyph::Cross : Glyph::Circle;
     const Glyph back = state.crossConfirms ? Glyph::Circle : Glyph::Cross;
     std::vector<Hint> hints;
-    std::string status = tr(language, TextId::OfflineByDesign);
+    // Credit line; intentionally not translated. The version comes from sce_sys/metadata.mk.
+#ifndef APP_VERSION
+#define APP_VERSION "dev"
+#endif
+    std::string status = "FPKG Backup & Restore v" APP_VERSION " by @albertolicea00";
 
     if (state.dialog.kind != DialogKind::None) {
         hints = {{confirm, tr(language, TextId::DlgOk)}, {back, tr(language, TextId::Back)}};
@@ -536,7 +551,11 @@ void Ui::footer(const AppState& state) {
     } else {
         switch (state.page) {
             case Page::Home:
-                hints = {{confirm, tr(language, TextId::Select)}, {Glyph::Triangle, tr(language, TextId::Options)}};
+                if (state.homeButtons)
+                    hints = {{confirm, tr(language, TextId::Select)}, {back, tr(language, TextId::Back)},
+                             {Glyph::Triangle, tr(language, TextId::Options)}};
+                else
+                    hints = {{confirm, tr(language, TextId::Select)}, {Glyph::Triangle, tr(language, TextId::Options)}};
                 break;
             case Page::Backup:
                 hints = {{confirm, tr(language, TextId::CopyToUsb)}, {Glyph::Square, tr(language, TextId::Toggle)},
@@ -557,6 +576,9 @@ void Ui::footer(const AppState& state) {
                 hints.push_back({Glyph::Triangle, tr(language, TextId::Options)});
                 break;
             }
+            case Page::Info:
+                hints = {{back, tr(language, TextId::Back)}, {Glyph::Triangle, tr(language, TextId::Options)}};
+                break;
             case Page::Settings:
                 hints = {{confirm, tr(language, TextId::Select)}, {back, tr(language, TextId::Back)}};
                 break;
@@ -593,10 +615,23 @@ void Ui::home(const AppState& state) {
     }
     text(Left, 600, pageTitle(menuPage(state.focus), language), FontSize::InfoTitle, White);
     paragraph(Left, 664, 1000, tr(language, descriptions[state.focus]), FontSize::Body, withAlpha(White, 185), 32);
-    fill(Left, 760, 190, 58, withAlpha(White, 242));
-    centeredText(Left + 95, 777, tr(language, TextId::OpenSection), FontSize::Body, Background);
-    fill(Left + 190, 760, 250, 58, withAlpha(White, 31));
-    centeredText(Left + 315, 777, tr(language, TextId::Info), FontSize::Body, White);
+    // Start / Information: selectable once a tile is chosen. While the focus is
+    // on the tiles they are drawn dimmed.
+    const char* labels[] = {tr(language, TextId::OpenSection), tr(language, TextId::Info)};
+    int buttonX = Left;
+    for (int i = 0; i < 2; ++i) {
+        const int width = std::max(i == 0 ? 190 : 250, textWidth(labels[i], FontSize::Body) + 80);
+        const bool focused = state.homeButtons && state.homeButton == i;
+        if (focused) {
+            fill(buttonX, 760, width, 58, withAlpha(White, 242));
+            for (int b = 1; b <= 3; ++b) outline(buttonX - b, 760 - b, width + 2 * b, 58 + 2 * b, White);
+            centeredText(buttonX + width / 2, 777, labels[i], FontSize::Body, Background);
+        } else {
+            fill(buttonX, 760, width, 58, withAlpha(White, state.homeButtons ? 40 : 24));
+            centeredText(buttonX + width / 2, 777, labels[i], FontSize::Body, withAlpha(White, state.homeButtons ? 230 : 150));
+        }
+        buttonX += width + 16;
+    }
     if (!state.consoleAccess)
         text(Left, 850, format(tr(language, TextId::JailbreakFailed), {state.consoleAccessError}), FontSize::Small, Amber, 1600);
 }
@@ -1041,6 +1076,76 @@ void Ui::operation(const AppState& state) {
     if (op.finished) centeredText(Width / 2, Y + H - 52, tr(language, TextId::PressToClose), FontSize::Body, Muted);
 }
 
+int Ui::paragraphHeight(int width, const std::string& value, FontSize size, int lineHeight) {
+    int lines = 0;
+    std::string current;
+    std::size_t start = 0;
+    while (start <= value.size()) {
+        std::size_t end = value.find(' ', start);
+        if (end == std::string::npos) end = value.size();
+        const std::string word = value.substr(start, end - start);
+        const std::string candidate = current.empty() ? word : current + " " + word;
+        if (!current.empty() && textWidth(candidate, size) > width) {
+            ++lines;
+            current = word;
+        } else {
+            current = candidate;
+        }
+        start = end + 1;
+    }
+    if (!current.empty()) ++lines;
+    return lines * lineHeight;
+}
+
+void Ui::information(AppState& state) {
+    const Language language = state.settings.language;
+    constexpr TextId sectionLabels[] = {TextId::BackupLabel, TextId::RestoreLabel, TextId::InstallerLabel, TextId::SettingsLabel};
+    const int section = std::clamp(state.infoSection, 0, 3);
+    text(Left, 150, upper(tr(language, TextId::Info)) + "  ·  " + upper(tr(language, sectionLabels[section])),
+         FontSize::Body, Mint);
+    text(Left, 182, pageTitle(menuPage(section), language), FontSize::Title, White, Right - Left);
+    text(Left, 266, tr(language, TextId::InfoScrollHint), FontSize::Small, Muted, Right - Left);
+
+    constexpr int Top = 310;
+    constexpr int Bottom = 970;
+    constexpr int Width = Right - Left - 40;
+    constexpr int HeadingGap = 26;
+    constexpr int ParagraphGap = 18;
+    constexpr int LineHeight = 34;
+    const auto& blocks = infoContent(section, language);
+
+    // Measure first so scrolling stops at the end of the text.
+    int contentHeight = 0;
+    for (const auto& block : blocks) {
+        contentHeight += block.heading ? HeadingGap + 46 : paragraphHeight(Width, block.text, FontSize::Body, LineHeight) + ParagraphGap;
+    }
+    const int viewport = Bottom - Top;
+    const int maxScroll = std::max(0, contentHeight - viewport);
+    state.infoScroll = std::clamp(state.infoScroll, 0, maxScroll);
+
+    fill(Left - 20, Top - 10, Right - Left + 40, viewport + 20, withAlpha(Panel, 150));
+    const SDL_Rect clip{Left - 20, Top, Right - Left + 40, viewport};
+    SDL_RenderSetClipRect(renderer, &clip);
+    int y = Top - state.infoScroll;
+    for (const auto& block : blocks) {
+        if (block.heading) {
+            y += HeadingGap;
+            if (y + 46 > Top && y < Bottom) text(Left, y, block.text, FontSize::Heading, Mint, Width);
+            y += 46;
+        } else {
+            const int height = paragraphHeight(Width, block.text, FontSize::Body, LineHeight);
+            if (y + height > Top && y < Bottom) paragraph(Left, y, Width, block.text, FontSize::Body, withAlpha(White, 225), LineHeight);
+            y += height + ParagraphGap;
+        }
+    }
+    SDL_RenderSetClipRect(renderer, nullptr);
+    if (maxScroll > 0) {
+        fill(Right + 12, Top, 4, viewport, withAlpha(White, 30));
+        const int thumb = std::max(40, viewport * viewport / contentHeight);
+        fill(Right + 12, Top + (viewport - thumb) * state.infoScroll / maxScroll, 4, thumb, Mint);
+    }
+}
+
 void Ui::safeAreaOverlay() {
     outline(64, 64, Width - 128, Height - 128, withAlpha(MintSolid, 180));
     outline(96, 96, Width - 192, Height - 192, withAlpha(Blue, 150));
@@ -1076,6 +1181,7 @@ void Ui::render(AppState& state) {
         case Page::Restore: restore(state); break;
         case Page::Installer: installer(state); break;
         case Page::Settings: settings(state); break;
+        case Page::Info: information(state); break;
     }
     if (state.op.active || state.op.finished) operation(state);
     if (state.menu.open) menu(state);

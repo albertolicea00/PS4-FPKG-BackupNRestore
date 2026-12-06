@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-enum class Page { Home, Backup, Restore, Installer, Settings };
+enum class Page { Home, Backup, Restore, Installer, Settings, Info };
 
 enum class Action {
     Up, Down, Left, Right, Confirm, Back, Toggle, Options, Help, PreviousSection, NextSection, Quit
@@ -79,6 +79,10 @@ struct Browser {
 struct AppState {
     Page page = Page::Home;
     int focus = 0;
+    bool homeButtons = false; // Home: focus moved from the tiles down to Start / Information
+    int homeButton = 0;       // 0 = Start, 1 = Information
+    int infoSection = 0;      // Info page: 0 Backup, 1 Restore, 2 Install PKG, 3 Settings
+    int infoScroll = 0;       // Info page scroll offset in pixels (clamped by the UI)
     bool running = true;
     bool showHelp = false;
     bool controllerConnected = false;

@@ -27,6 +27,7 @@ int sectionForPage(Page page) {
         case Page::Installer: return 2;
         case Page::Settings: return 3;
         case Page::Home: return 0;
+        case Page::Info: return 0;
     }
     return 0;
 }
@@ -58,6 +59,7 @@ const char* pageName(Page page) {
         case Page::Restore: return "Restore";
         case Page::Installer: return "Installer";
         case Page::Settings: return "Settings";
+        case Page::Info: return "Info";
     }
     return "?";
 }
@@ -134,8 +136,16 @@ void moveFocus(int& focus, int count, int delta) {
 
 void enterPage(AppState& state, Page page) {
     appLog("ui: enter page %s (from %s)", pageName(page), pageName(state.page));
+    const Page previous = state.page;
     state.page = page;
     state.focus = 0;
+    if (page == Page::Home) {
+        // Come back to the tile of the section just left; from the Info page,
+        // keep the focus on the Information button.
+        state.focus = previous == Page::Info ? state.infoSection : sectionForPage(previous);
+        state.homeButtons = previous == Page::Info;
+        state.homeButton = previous == Page::Info ? 1 : 0;
+    }
     if (page == Page::Restore && !state.restoreScanned) rescanRestore(state);
     if (page == Page::Installer) refreshBrowser(state);
 }
@@ -373,6 +383,7 @@ void openPageMenu(AppState& state) {
         }
         case Page::Home:
         case Page::Settings:
+        case Page::Info:
             break;
     }
     items.push_back({TextId::MenuHelp, MenuCommand::Help});
@@ -687,6 +698,10 @@ void dispatch(AppState& state, Coordinator& coordinator, Action action) {
         const int step = action == Action::NextSection ? 1 : -1;
         if (state.page == Page::Home) {
             state.focus = (state.focus + step + SectionCount) % SectionCount;
+            state.homeButtons = false;
+        } else if (state.page == Page::Info) {
+            state.infoSection = (state.infoSection + step + SectionCount) % SectionCount;
+            state.infoScroll = 0;
         } else {
             enterPage(state, pageForSection((sectionForPage(state.page) + step + SectionCount) % SectionCount));
         }
@@ -695,9 +710,35 @@ void dispatch(AppState& state, Coordinator& coordinator, Action action) {
 
     switch (state.page) {
         case Page::Home:
-            if (action == Action::Left) state.focus = (state.focus + SectionCount - 1) % SectionCount;
-            else if (action == Action::Right) state.focus = (state.focus + 1) % SectionCount;
-            else if (action == Action::Confirm) enterPage(state, pageForSection(state.focus));
+            if (!state.homeButtons) {
+                // Tiles: choosing one moves the focus down to Start / Information.
+                if (action == Action::Left) state.focus = (state.focus + SectionCount - 1) % SectionCount;
+                else if (action == Action::Right) state.focus = (state.focus + 1) % SectionCount;
+                else if (action == Action::Confirm || action == Action::Down) {
+                    state.homeButtons = true;
+                    state.homeButton = 0;
+                }
+            } else {
+                if (action == Action::Left || action == Action::Right) state.homeButton = 1 - state.homeButton;
+                else if (action == Action::Back || action == Action::Up) state.homeButtons = false;
+                else if (action == Action::Confirm) {
+                    if (state.homeButton == 0) {
+                        enterPage(state, pageForSection(state.focus));
+                    } else {
+                        state.infoSection = state.focus;
+                        state.infoScroll = 0;
+                        enterPage(state, Page::Info);
+                    }
+                }
+            }
+            break;
+
+        case Page::Info:
+            if (action == Action::Down) state.infoScroll += 90;
+            else if (action == Action::Up) state.infoScroll = std::max(0, state.infoScroll - 90);
+            else if (action == Action::Right) state.infoScroll += 600;
+            else if (action == Action::Left) state.infoScroll = std::max(0, state.infoScroll - 600);
+            else if (action == Action::Back || action == Action::Confirm) enterPage(state, Page::Home);
             break;
 
         case Page::Settings:

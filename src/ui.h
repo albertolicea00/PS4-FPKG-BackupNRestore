@@ -64,6 +64,8 @@ private:
     void restore(const AppState& state);
     void installer(AppState& state);
     void settings(const AppState& state);
+    void information(AppState& state);
+    int paragraphHeight(int width, const std::string& value, FontSize size, int lineHeight);
     void menu(const AppState& state);
     void dialog(const AppState& state);
     void operation(const AppState& state);

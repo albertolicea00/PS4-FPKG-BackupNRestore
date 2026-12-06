@@ -15,11 +15,11 @@ enum class Language {
 
 enum class TextId {
     // Shell
-    ControllerReady, ConnectController, Offline, OfflineByDesign,
+    ControllerReady, ConnectController, Offline,
     Select, Back, Toggle, Options, CopyToUsb, RestoreAction, InstallAction, OpenAction,
     BackupLabel, RestoreLabel, InstallerLabel, SettingsLabel,
     BackupDesc, RestoreDesc, InstallerDesc, SettingsDesc,
-    OpenSection, Info, PageHomeTitle,
+    OpenSection, Info, InfoScrollHint, PageHomeTitle,
     PageBackupTitle, PageRestoreTitle, PageInstallerTitle, PageSettingsTitle,
     UsbFreeHeader, NoUsbHeader,
     // Backup page
