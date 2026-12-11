@@ -237,15 +237,18 @@ int run() {
 #else
     constexpr Uint32 systems = SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER;
 #endif
+    appLog("step: SDL_Init");
     if (SDL_Init(systems) < 0) {
         appLog("SDL initialization failed: %s", SDL_GetError());
         return 1;
     }
+    appLog("step: SDL_Init ok, video driver %s", SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "none");
     if (TTF_Init() < 0) {
         appLog("SDL_ttf initialization failed: %s", TTF_GetError());
         SDL_Quit();
         return 1;
     }
+    appLog("step: TTF_Init ok");
     SDL_ShowCursor(SDL_DISABLE);
     SDL_GameControllerEventState(SDL_ENABLE);
 
@@ -254,13 +257,16 @@ int run() {
         SDL_Window* window = nullptr;
         SDL_Renderer* renderer = nullptr;
         Ui ui;
+        appLog("step: creating window, renderer and UI resources");
         if (!initializeUi(window, renderer, ui)) {
             result = 1;
             ui.release();
             if (renderer) SDL_DestroyRenderer(renderer);
             if (window) SDL_DestroyWindow(window);
         } else {
+            appLog("step: UI ready; creating pad and loading settings");
             Pad pad;
+            appLog("step: pad ready");
             Coordinator ops;
             AppState app;
             app.settings = loadSettings();
@@ -269,11 +275,15 @@ int run() {
                    static_cast<int>(app.settings.confirm), languageName(app.settings.language), app.settings.destinationUsb);
             app.systemConfirm = platform::systemConfirmButton();
             applySettings(app);
+            appLog("step: platform::init (loads the jailbreak module)");
             app.consoleAccess = platform::init(app.consoleAccessError);
+            appLog("step: platform::init done, console access=%d", app.consoleAccess ? 1 : 0);
             if (!app.consoleAccess) appLog("console access: %s", app.consoleAccessError.c_str());
+            appLog("step: logSystemInfo");
             platform::logSystemInfo();
-
+            appLog("step: scanStorage");
             app.storage = scanStorage();
+            appLog("step: scanStorage done; starting the catalog scan thread");
             // The installed-game scan reads every package header and the add-on
             // database; run it in the background so input works immediately.
             app.catalogLoading = true;
@@ -293,7 +303,9 @@ int run() {
             Uint32 nextHeartbeat = 0;
             FrameStats frames;
             StorageWatcher watcher;
+            appLog("step: starting the USB watcher");
             watcher.start(app.storage.mountMask);
+            appLog("step: entering the main loop");
             while (app.running) {
                 SDL_Event event;
                 while (SDL_PollEvent(&event)) {

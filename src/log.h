@@ -169,6 +169,18 @@ inline void appLog(const char* format, ...) {
         }
         return;
     }
+#ifdef PS4_BUILD
+    // The first seconds go straight to the file, one write per line, so a crash during
+    // startup keeps every line written before it instead of losing the queued batch.
+    if (appLogMillis() < 15000) {
+        const int fd = appLogFd.load();
+        if (fd >= 0) {
+            const ssize_t written = write(fd, line, std::strlen(line));
+            (void)written;
+            return;
+        }
+    }
+#endif
     std::lock_guard<std::mutex> lock(appLogQueueMutex);
     if (appLogQueue.size() >= AppLogMaxQueued) {
         ++appLogDropped;

@@ -151,14 +151,17 @@ bool init(std::string& error) {
         error = "rejail_multi symbol missing from jb.prx";
         return false;
     }
+    appLog("jailbreak: installing exit handlers");
     installExitHandlers();
     // Check once that escalation works, then return to the sandbox right away.
+    appLog("jailbreak: calling jailbreak_me()");
     const int result = reinterpret_cast<int (*)(void)>(jailbreak)();
     appLog("jailbreak: test jailbreak_me() = %d, uid during=%d", result, static_cast<int>(getuid()));
     if (result != 0) {
         error = "jailbreak_me failed; GoldHEN must be running";
         return false;
     }
+    appLog("jailbreak: calling rejail_multi()");
     const int rejailed = rejailFunction();
     appLog("jailbreak: test rejail_multi() = %d, uid after=%d", rejailed, static_cast<int>(getuid()));
     jailbreakFunction = reinterpret_cast<int (*)(void)>(jailbreak);
