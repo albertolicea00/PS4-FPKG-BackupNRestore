@@ -415,8 +415,80 @@ int run() {
 }
 }
 
+#ifdef PS4_BUILD
+#include <csignal>
+namespace {
+// Records where a fatal signal happened. The context words are dumped raw (FreeBSD amd64
+// layout: signal mask, then registers; word 22 should be rip and word 25 rsp), followed by the
+// top of the stack, so the faulting function can be found offline with the ELF symbols.
+void crashAppend(char*& p, const char* text) {
+    while (*text) *p++ = *text++;
+}
+void crashHex(char*& p, unsigned long long value) {
+    static const char digits[] = "0123456789abcdef";
+    *p++ = '0';
+    *p++ = 'x';
+    for (int shift = 60; shift >= 0; shift -= 4) *p++ = digits[(value >> shift) & 15];
+}
+void crashWrite(const char* data, long size) {
+    const int fd = appLogFd.load();
+    if (fd >= 0) {
+        const ssize_t written = write(fd, data, static_cast<size_t>(size));
+        (void)written;
+    }
+}
+void crashHandler(int signal, siginfo_t* info, void* context) {
+    static char buffer[2048];
+    char* p = buffer;
+    crashAppend(p, "CRASH signal ");
+    crashHex(p, static_cast<unsigned long long>(signal));
+    crashAppend(p, " fault_addr ");
+    crashHex(p, reinterpret_cast<unsigned long long>(info ? info->si_addr : nullptr));
+    crashAppend(p, " handler_addr ");
+    crashHex(p, reinterpret_cast<unsigned long long>(&crashHandler));
+    const auto* words = static_cast<const unsigned long long*>(context);
+    crashAppend(p, "\nCRASH ctx:");
+    for (int i = 2; i < 28; ++i) {
+        crashAppend(p, " ");
+        crashHex(p, words[i]);
+    }
+    crashAppend(p, "\n");
+    crashWrite(buffer, p - buffer);
+    // The stack is read last: a bad stack pointer would fault again and end the process.
+    const unsigned long long rsp = words[25];
+    p = buffer;
+    crashAppend(p, "CRASH stack ");
+    crashHex(p, rsp);
+    crashAppend(p, ":");
+    crashWrite(buffer, p - buffer);
+    if ((rsp & 7) == 0 && rsp > 0x100000) {
+        p = buffer;
+        const auto* stack = reinterpret_cast<const unsigned long long*>(rsp);
+        for (int i = 0; i < 48; ++i) {
+            crashAppend(p, " ");
+            crashHex(p, stack[i]);
+        }
+        crashAppend(p, "\n");
+        crashWrite(buffer, p - buffer);
+    }
+    std::signal(signal, SIG_DFL);  // returning re-runs the fault, which now ends the process as before
+}
+void installCrashHandler() {
+    struct sigaction action{};
+    action.__sa_handler.__sa_sigaction = crashHandler;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_SIGINFO;
+    for (const int signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) sigaction(signal, &action, nullptr);
+}
+}
+#endif
+
 int main(int, char**) {
     appLogOpen();
+#ifdef PS4_BUILD
+    installCrashHandler();
+    appLog("crash handler installed");
+#endif
 #ifndef APP_VERSION
 #define APP_VERSION "dev"
 #endif

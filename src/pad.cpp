@@ -49,7 +49,9 @@ int findUser(const OrbisUserServiceLoginUserIdList& users, int id) {
 }
 
 Pad::Pad() {
+    appLog("pad init: calling sceUserServiceInitialize");
     const int userResult = sceUserServiceInitialize(nullptr);
+    appLog("pad init: sceUserServiceInitialize = 0x%08x; calling scePadInit", static_cast<unsigned>(userResult));
     const int padResult = scePadInit();
     appLog("pad init: user service=%d pad=%d", userResult, padResult);
 }
