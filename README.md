@@ -6,6 +6,17 @@ An offline PlayStation 4 homebrew app for GoldHEN consoles that backs up install
 
 > **Status: feature-complete, not yet tested on a console.** Everything below builds into an installable `.pkg` and is covered by host tests and a desktop simulation. No part has run on a PS4 yet; see the [console test plan](docs/TESTING.md) before relying on it.
 
+## Test console
+
+Console testing targets this device. Results are recorded in the [console test plan](docs/TESTING.md); other models and firmware versions have not been verified.
+
+| Item | Value |
+| --- | --- |
+| Console | PlayStation 4 Slim, 1 TB |
+| System software | 11.50 |
+| Homebrew enabler | GoldHEN v2.4b18.6 |
+| Southbridge | Belize2 A0 (0x40100) |
+
 ## Features
 
 - **Backup:** lists installed games (internal and extended storage) with icon, size, update, add-ons and FPKG/retail tag. Mark several with Square and copy them to USB in Itemzflow's layout (`<TitleID>/<TitleID>_base.pkg`, `_patch.pkg`, `<DLC name>.pkg`), so either app can restore them. Free space is checked first. Existing files are never overwritten, copies are written as `.part` and renamed only when complete, and a failed add-on counts as a failure.
